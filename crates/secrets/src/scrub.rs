@@ -147,19 +147,31 @@ impl Scrubber {
         }
         let mut out = String::with_capacity(s.len());
         let mut pos = 0;
-        for (start, end, members) in groups {
+        for (start, end, mut members) in groups {
             out.push_str(&s[pos..start]);
             let mut seen: Vec<&str> = Vec::new();
-            for &(a, b, p) in &members {
-                // Skip matches wholly inside a strictly longer one.
-                let covered = members
-                    .iter()
-                    .any(|&(x, y, _)| x <= a && b <= y && (y - x) > (b - a));
-                let h = self.handles[p].as_str();
-                if !covered && !seen.contains(&h) {
-                    seen.push(h);
-                    out.push_str(h);
+            // Sweep: a match is covered iff an earlier, different span
+            // (start <= its start, end >= its end) contains it.
+            members.sort_by_key(|&(a, b, _)| (a, std::cmp::Reverse(b)));
+            let mut max_end = 0;
+            let mut i = 0;
+            while i < members.len() {
+                let (a, b, _) = members[i];
+                let mut j = i;
+                while j < members.len() && members[j].0 == a && members[j].1 == b {
+                    j += 1;
                 }
+                if i == 0 || max_end < b {
+                    for &(_, _, p) in &members[i..j] {
+                        let h = self.handles[p].as_str();
+                        if !seen.contains(&h) {
+                            seen.push(h);
+                            out.push_str(h);
+                        }
+                    }
+                }
+                max_end = max_end.max(b);
+                i = j;
             }
             pos = end;
         }
@@ -178,7 +190,14 @@ impl Scrubber {
                 let old = std::mem::take(o);
                 for (k, mut x) in old {
                     self.scrub_value(&mut x);
-                    o.insert(self.scrub_str(&k), x);
+                    let base = self.scrub_str(&k);
+                    let mut key = base.clone();
+                    let mut n = 2;
+                    while o.contains_key(&key) {
+                        key = format!("{base}#{n}");
+                        n += 1;
+                    }
+                    o.insert(key, x);
                 }
             }
             _ => {}
@@ -274,5 +293,25 @@ mod tests {
         let mut v = json!({"tok-123456": 1});
         s.scrub_value(&mut v);
         assert_eq!(v, json!({"{{secret:t}}": 1}));
+    }
+
+    #[test]
+    fn repetitive_value_is_linear() {
+        let s = Scrubber::new(&[("z", "000000")]);
+        let input = "0".repeat(200_000);
+        let t = std::time::Instant::now();
+        assert_eq!(s.scrub_str(&input), "{{secret:z}}");
+        assert!(t.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[test]
+    fn colliding_keys_are_kept() {
+        let s = Scrubber::new(&[("t", "tok-123456")]);
+        let mut v = json!({"tok-123456": 1, "{{secret:t}}": 2});
+        s.scrub_value(&mut v);
+        assert_eq!(v.as_object().unwrap().len(), 2);
+        let mut vals: Vec<_> = v.as_object().unwrap().values().cloned().collect();
+        vals.sort_by_key(|x| x.as_i64());
+        assert_eq!(vals, vec![json!(1), json!(2)]);
     }
 }
