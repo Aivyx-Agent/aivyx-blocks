@@ -16,4 +16,4 @@ pub use handle::{
 };
 pub use scrub::Scrubber;
 pub use store::{MemoryStore, SecretInfo, SecretStore, SecretValue, StoreError, prompt_block};
-// pub use substitute::{Refusal, Resolved, resolve};
+pub use substitute::{Refusal, Resolved, resolve};
