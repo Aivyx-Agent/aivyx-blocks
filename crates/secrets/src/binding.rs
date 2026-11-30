@@ -75,13 +75,15 @@ impl Binding {
             }
         }
         for p in &self.paths {
-            globset::Glob::new(p).map_err(|e| BindingError::BadPath(p.clone(), e.to_string()))?;
+            glob(p).map_err(|e| BindingError::BadPath(p.clone(), e.to_string()))?;
         }
         Ok(())
     }
 
     pub fn allows_tool(&self, tool: &str) -> bool {
         self.tools.iter().any(|t| match t.strip_suffix('*') {
+            // An empty stem (`*` alone) never matches: it would allow every tool.
+            Some("") => false,
             Some(prefix) => tool.starts_with(prefix),
             None => t == tool,
         })
@@ -153,11 +155,32 @@ fn url_prefix_matches(prefix: &str, target: &SecretTarget) -> bool {
         || (tp.starts_with(pp) && (pp.ends_with('/') || tp.as_bytes().get(pp.len()) == Some(&b'/')))
 }
 
+/// Path globs are segment-aware: `*` stays within one segment, `**` spans folders.
+fn glob(pattern: &str) -> Result<globset::Glob, globset::Error> {
+    globset::GlobBuilder::new(pattern)
+        .literal_separator(true)
+        .build()
+}
+
+/// A target path is refused unless it is absolute and has no `.` or `..`
+/// segment; callers must pass canonical paths.
+fn is_canonical(p: &std::path::Path) -> bool {
+    use std::path::Component;
+    p.is_absolute()
+        && p.components()
+            .all(|c| !matches!(c, Component::ParentDir | Component::CurDir))
+        // `components()` drops interior `.` segments, so check the raw text too.
+        && !p.to_string_lossy().split('/').any(|seg| seg == "." || seg == "..")
+}
+
 fn path_matches(pattern: &str, target: &SecretTarget) -> bool {
     let SecretTarget::Path(p) = target else {
         return false;
     };
-    globset::Glob::new(pattern)
+    if !is_canonical(p) {
+        return false;
+    }
+    glob(pattern)
         .map(|g| g.compile_matcher().is_match(p))
         .unwrap_or(false)
 }
@@ -266,5 +289,39 @@ mod tests {
         assert_eq!(json, r#"{"tools":["a"]}"#);
         let back: Binding = serde_json::from_str(&json).unwrap();
         assert_eq!(back, b(&["a"]));
+    }
+
+    #[test]
+    fn single_star_stays_within_one_segment() {
+        let mut p = b(&["fs.read"]);
+        p.paths = vec!["/srv/app/*".into()];
+        assert!(p.allows_target(Some(&SecretTarget::Path("/srv/app/a".into()))));
+        assert!(!p.allows_target(Some(&SecretTarget::Path("/srv/app/a/b".into()))));
+    }
+
+    #[test]
+    fn double_star_spans_folders() {
+        let mut p = b(&["fs.read"]);
+        p.paths = vec!["/srv/app/**".into()];
+        assert!(p.allows_target(Some(&SecretTarget::Path("/srv/app/a/b".into()))));
+    }
+
+    #[test]
+    fn non_canonical_paths_are_refused() {
+        let mut p = b(&["fs.read"]);
+        p.paths = vec!["/srv/app/**".into()];
+        let ok = |s: &str| p.allows_target(Some(&SecretTarget::Path(PathBuf::from(s))));
+        assert!(!ok("/srv/app/../../etc/passwd"));
+        assert!(!ok("/srv/app/x/../../../etc/shadow"));
+        assert!(!ok("/srv/app/./a"));
+        assert!(!ok("srv/app/a"));
+    }
+
+    #[test]
+    fn empty_tool_stem_never_matches() {
+        let x = b(&["*"]);
+        assert!(!x.allows_tool("web.fetch"));
+        assert!(!x.allows_tool("*"));
+        assert!(!x.allows_tool(""));
     }
 }
