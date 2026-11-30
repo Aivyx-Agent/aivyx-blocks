@@ -10,7 +10,7 @@ pub mod scrub;
 pub mod store;
 pub mod substitute;
 
-// pub use binding::{Binding, BindingError, SecretTarget};
+pub use binding::{Binding, BindingError, SecretTarget};
 pub use handle::{
     HandleError, MIN_VALUE_LEN, contains_handle, find_handles, handle, is_valid_name,
 };

@@ -1,1 +1,270 @@
-//! Filled in by a later task.
+//! Bindings: which tools (and optionally which hosts, URL prefixes, paths or
+//! commands) a secret may be sent to.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+/// Where a tool call is aimed, as its tool reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SecretTarget {
+    Url(String),
+    Host(String),
+    Path(PathBuf),
+    Command(String),
+}
+
+impl std::fmt::Display for SecretTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SecretTarget::Url(u) => write!(f, "URL {u}"),
+            SecretTarget::Host(h) => write!(f, "host {h}"),
+            SecretTarget::Path(p) => write!(f, "path {}", p.display()),
+            SecretTarget::Command(c) => write!(f, "command {c}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum BindingError {
+    #[error("a binding needs at least one tool")]
+    NoTools,
+    #[error("tool pattern `{0}`: use an exact name or one trailing `*` after a prefix")]
+    BadToolPattern(String),
+    #[error("URL prefix `{0}` is not an absolute http(s) URL")]
+    BadUrlPrefix(String),
+    #[error("path pattern `{0}`: {1}")]
+    BadPath(String, String),
+    #[error("empty entry in `{0}`")]
+    Empty(&'static str),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Binding {
+    pub tools: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub url_prefixes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
+}
+
+impl Binding {
+    pub fn validate(&self) -> Result<(), BindingError> {
+        if self.tools.is_empty() {
+            return Err(BindingError::NoTools);
+        }
+        for t in &self.tools {
+            let stem = t.strip_suffix('*').unwrap_or(t);
+            if stem.is_empty() || stem.contains('*') || t.trim() != t {
+                return Err(BindingError::BadToolPattern(t.clone()));
+            }
+        }
+        for (list, what) in [(&self.hosts, "hosts"), (&self.commands, "commands")] {
+            if list.iter().any(|s| s.trim().is_empty()) {
+                return Err(BindingError::Empty(what));
+            }
+        }
+        for u in &self.url_prefixes {
+            match url::Url::parse(u) {
+                Ok(p) if matches!(p.scheme(), "http" | "https") && p.host_str().is_some() => {}
+                _ => return Err(BindingError::BadUrlPrefix(u.clone())),
+            }
+        }
+        for p in &self.paths {
+            globset::Glob::new(p).map_err(|e| BindingError::BadPath(p.clone(), e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    pub fn allows_tool(&self, tool: &str) -> bool {
+        self.tools.iter().any(|t| match t.strip_suffix('*') {
+            Some(prefix) => tool.starts_with(prefix),
+            None => t == tool,
+        })
+    }
+
+    pub fn has_narrowing(&self) -> bool {
+        !(self.hosts.is_empty()
+            && self.url_prefixes.is_empty()
+            && self.paths.is_empty()
+            && self.commands.is_empty())
+    }
+
+    /// True when `target` satisfies every narrowing list (or there are none).
+    pub fn allows_target(&self, target: Option<&SecretTarget>) -> bool {
+        if !self.has_narrowing() {
+            return true;
+        }
+        let Some(target) = target else { return false };
+        (self.hosts.is_empty() || self.hosts.iter().any(|h| host_matches(h, target)))
+            && (self.url_prefixes.is_empty()
+                || self
+                    .url_prefixes
+                    .iter()
+                    .any(|p| url_prefix_matches(p, target)))
+            && (self.paths.is_empty() || self.paths.iter().any(|p| path_matches(p, target)))
+            && (self.commands.is_empty()
+                || matches!(target, SecretTarget::Command(c) if self.commands.contains(c)))
+    }
+}
+
+fn norm_host(h: &str) -> String {
+    h.trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase()
+}
+
+fn host_matches(allowed: &str, target: &SecretTarget) -> bool {
+    let got = match target {
+        SecretTarget::Host(h) => norm_host(h),
+        SecretTarget::Url(u) => match url::Url::parse(u)
+            .ok()
+            .and_then(|u| u.host_str().map(norm_host))
+        {
+            Some(h) => h,
+            None => return false,
+        },
+        _ => return false,
+    };
+    got == norm_host(allowed)
+}
+
+fn url_prefix_matches(prefix: &str, target: &SecretTarget) -> bool {
+    let SecretTarget::Url(u) = target else {
+        return false;
+    };
+    let (Ok(p), Ok(t)) = (url::Url::parse(prefix), url::Url::parse(u)) else {
+        return false;
+    };
+    if p.scheme() != t.scheme()
+        || p.host_str().map(norm_host) != t.host_str().map(norm_host)
+        || p.port_or_known_default() != t.port_or_known_default()
+        || !t.username().is_empty()
+        || t.password().is_some()
+    {
+        return false;
+    }
+    let (pp, tp) = (p.path(), t.path());
+    tp == pp
+        || (tp.starts_with(pp) && (pp.ends_with('/') || tp.as_bytes().get(pp.len()) == Some(&b'/')))
+}
+
+fn path_matches(pattern: &str, target: &SecretTarget) -> bool {
+    let SecretTarget::Path(p) = target else {
+        return false;
+    };
+    globset::Glob::new(pattern)
+        .map(|g| g.compile_matcher().is_match(p))
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn b(tools: &[&str]) -> Binding {
+        Binding {
+            tools: tools.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn tool_patterns_are_exact_or_trailing_star() {
+        let b = b(&["ssh.exec", "kvm.*"]);
+        assert!(
+            b.allows_tool("ssh.exec") && b.allows_tool("kvm.snapshot") && b.allows_tool("kvm.")
+        );
+        assert!(
+            !b.allows_tool("ssh.exec2") && !b.allows_tool("web.fetch") && !b.allows_tool("kvm")
+        );
+    }
+
+    #[test]
+    fn validate_refuses_empty_tools_and_bad_patterns() {
+        assert!(b(&[]).validate().is_err());
+        assert!(b(&["*"]).validate().is_err());
+        assert!(b(&["a*b"]).validate().is_err());
+        assert!(b(&["kvm.*"]).validate().is_ok());
+        let mut x = b(&["web.fetch"]);
+        x.url_prefixes = vec!["not a url".into()];
+        assert!(x.validate().is_err());
+        let mut y = b(&["fs.read"]);
+        y.paths = vec!["/etc/[".into()];
+        assert!(y.validate().is_err());
+    }
+
+    #[test]
+    fn no_narrowing_allows_any_target() {
+        let x = b(&["t"]);
+        assert!(x.allows_target(None));
+        assert!(x.allows_target(Some(&SecretTarget::Url("https://evil.example/".into()))));
+    }
+
+    #[test]
+    fn narrowing_needs_a_target() {
+        let mut x = b(&["t"]);
+        x.hosts = vec!["192.168.8.201".into()];
+        assert!(!x.allows_target(None));
+    }
+
+    #[test]
+    fn hosts_match_url_and_host_targets() {
+        let mut x = b(&["t"]);
+        x.hosts = vec!["Box.Lan".into(), "::1".into()];
+        assert!(x.allows_target(Some(&SecretTarget::Url("https://box.lan:8443/api".into()))));
+        assert!(x.allows_target(Some(&SecretTarget::Host("box.lan".into()))));
+        assert!(x.allows_target(Some(&SecretTarget::Url("http://[::1]/".into()))));
+        assert!(!x.allows_target(Some(&SecretTarget::Url("https://box.lan.evil.com/".into()))));
+        assert!(!x.allows_target(Some(&SecretTarget::Path(PathBuf::from("/x")))));
+    }
+
+    #[test]
+    fn url_prefixes_are_origin_aware() {
+        let mut x = b(&["web.fetch"]);
+        x.url_prefixes = vec!["https://example.com/api".into()];
+        let ok = |u: &str| x.allows_target(Some(&SecretTarget::Url(u.into())));
+        assert!(ok("https://example.com/api"));
+        assert!(ok("https://example.com/api/v1?q=1"));
+        assert!(ok("https://EXAMPLE.com:443/api/x"));
+        assert!(!ok("https://example.com/apiary"));
+        assert!(!ok("https://example.com.evil.com/api"));
+        assert!(!ok("http://example.com/api"));
+        assert!(!ok("https://example.com:8443/api"));
+        assert!(!ok("https://user@evil.com/api"));
+    }
+
+    #[test]
+    fn every_given_list_must_match() {
+        let mut x = b(&["web.fetch"]);
+        x.hosts = vec!["example.com".into()];
+        x.url_prefixes = vec!["https://example.com/api/".into()];
+        assert!(x.allows_target(Some(&SecretTarget::Url("https://example.com/api/a".into()))));
+        assert!(!x.allows_target(Some(&SecretTarget::Url("https://example.com/other".into()))));
+    }
+
+    #[test]
+    fn paths_and_commands() {
+        let mut p = b(&["fs.write"]);
+        p.paths = vec!["/srv/app/**".into()];
+        assert!(p.allows_target(Some(&SecretTarget::Path("/srv/app/.env".into()))));
+        assert!(!p.allows_target(Some(&SecretTarget::Path("/etc/passwd".into()))));
+        let mut c = b(&["run_command"]);
+        c.commands = vec!["deploy".into()];
+        assert!(c.allows_target(Some(&SecretTarget::Command("deploy".into()))));
+        assert!(!c.allows_target(Some(&SecretTarget::Command("test".into()))));
+    }
+
+    #[test]
+    fn serde_skips_empty_lists() {
+        let json = serde_json::to_string(&b(&["a"])).unwrap();
+        assert_eq!(json, r#"{"tools":["a"]}"#);
+        let back: Binding = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, b(&["a"]));
+    }
+}
