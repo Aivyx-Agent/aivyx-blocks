@@ -117,6 +117,14 @@ pub fn bound_here(infos: &[SecretInfo], tool: &str) -> Vec<String> {
     v
 }
 
+/// Check every handle in `input` against its secret's binding, then
+/// substitute the values.
+///
+/// `secrets` must contain every existing name from `find_handles(input)`.
+/// `bound_here` in `Unknown`/`Tool` refusals is computed only from the
+/// entries passed, so a caller that wants the full list must rebuild it with
+/// `bound_here(&all_infos, tool)`. Refusals never contain values: the target
+/// text is scrubbed before it is stored.
 pub fn resolve(
     input: &Value,
     tool: &str,
@@ -144,29 +152,30 @@ pub fn resolve(
             });
         }
     }
+    let pairs: Vec<(&str, &str)> = names
+        .iter()
+        .map(|n| (n.as_str(), secrets[n].1.expose()))
+        .collect();
+    let scrubber = Scrubber::new(&pairs);
     let mut out = input.clone();
     replace_all(&mut out, &names, secrets);
     let target = target_of(&out);
     for name in &names {
         let (info, _) = &secrets[name];
         if !info.binding.allows_target(target.as_ref()) {
-            let target = target
+            let text = target
                 .as_ref()
                 .map_or_else(|| "a call with no target".to_string(), |t| t.to_string());
             return Err(Refusal::Target {
                 name: name.clone(),
-                target,
+                target: scrubber.scrub_str(&text),
             });
         }
     }
-    let pairs: Vec<(&str, &str)> = names
-        .iter()
-        .map(|n| (n.as_str(), secrets[n].1.expose()))
-        .collect();
     Ok(Some(Resolved {
         input: out,
-        used: names.clone(),
-        scrubber: Scrubber::new(&pairs),
+        used: names,
+        scrubber,
     }))
 }
 
@@ -177,6 +186,9 @@ fn replace_all(
 ) {
     match v {
         Value::String(s) => {
+            // Sequential per name, and only names already checked are
+            // substituted, so a value containing another handle's text can
+            // only expand a handle that was itself checked.
             for n in names {
                 let h = handle(n);
                 if s.contains(&h) {
@@ -284,12 +296,40 @@ mod tests {
         let e = resolve(&input, "web.fetch", &m, url_target).unwrap_err();
         assert_eq!(e.reason(), "target");
         assert_eq!(e.secret(), Some("tok"));
-        assert!(e.to_string().contains("evil.example"), "{e}");
+        let text = format!("{e} {e:?}");
+        assert!(text.contains("{{secret:host}}"), "{text}");
+        assert!(!text.contains("evil.example"), "{text}");
+        assert!(!text.contains("s3cr3t-tok"), "{text}");
     }
 
     #[test]
     fn malformed_is_refused() {
         let e = resolve(&json!("{{secret:Bad}}"), "t", &HashMap::new(), url_target).unwrap_err();
         assert_eq!(e.reason(), "malformed");
+    }
+
+    #[test]
+    fn nested_values_are_substituted_but_keys_are_not() {
+        let m: HashMap<_, _> = [entry("tok", "s3cr3t-tok", &["t"], &[])].into();
+        let input =
+            json!({"a": [{"b": "x {{secret:tok}}"}, "{{secret:tok}}"], "{{secret:tok}}": 1});
+        let r = resolve(&input, "t", &m, |_| None).unwrap().unwrap();
+        assert_eq!(r.input["a"][0]["b"], "x s3cr3t-tok");
+        assert_eq!(r.input["a"][1], "s3cr3t-tok");
+        assert_eq!(r.input["{{secret:tok}}"], 1);
+        assert!(r.input.as_object().unwrap().len() == 2);
+    }
+
+    #[test]
+    fn the_refusal_names_the_failing_second_secret() {
+        let m: HashMap<_, _> = [
+            entry("aaa-key", "s3cr3t-aaa", &["t"], &[]),
+            entry("bbb-key", "s3cr3t-bbb", &["other"], &[]),
+        ]
+        .into();
+        let input = json!({"h": "{{secret:aaa-key}} {{secret:bbb-key}}"});
+        let e = resolve(&input, "t", &m, |_| None).unwrap_err();
+        assert_eq!(e.reason(), "tool");
+        assert_eq!(e.secret(), Some("bbb-key"));
     }
 }
