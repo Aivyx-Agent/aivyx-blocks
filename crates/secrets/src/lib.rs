@@ -14,6 +14,6 @@ pub use binding::{Binding, BindingError, SecretTarget};
 pub use handle::{
     HandleError, MIN_VALUE_LEN, contains_handle, find_handles, handle, is_valid_name,
 };
-pub use scrub::Scrubber;
+pub use scrub::{Keep, Scrubber};
 pub use store::{MemoryStore, SecretInfo, SecretStore, SecretValue, StoreError, prompt_block};
 pub use substitute::{Refusal, Resolved, resolve};
