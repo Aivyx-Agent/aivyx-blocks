@@ -155,7 +155,8 @@ pub fn prompt_block(infos: &[SecretInfo]) -> Option<String> {
     }
     let mut out = String::from(
         "Secrets: write a secret's handle where its value belongs; the value is filled in \
-         when the tool runs and you never see it. Each works only with the tools listed.\n",
+         when the tool runs and you never see it. A handle works only in the tools listed \
+         for its secret; don't copy handles into task lists, notes or memory.\n",
     );
     for i in infos {
         let b = &i.binding;
@@ -252,6 +253,11 @@ mod tests {
         assert!(text.contains("{{secret:kvm-admin}}"), "{text}");
         assert!(
             text.contains("ssh.exec, kvm.*") && text.contains("192.168.8.201"),
+            "{text}"
+        );
+        assert!(
+            text.contains("only in the tools listed")
+                && text.contains("task lists, notes or memory"),
             "{text}"
         );
     }
