@@ -205,7 +205,9 @@ impl Scrubber {
     /// boundary, then any partial handle left at the new start.
     ///
     /// Only call this when the head really was dropped: it always removes
-    /// `margin` bytes.
+    /// `margin` bytes. It is for a dropped HEAD only: a caller that drops the
+    /// tail before scrubbing must scrub first or use
+    /// [`Scrubber::scrub_then_cut`].
     pub fn strip_leading_fragment<'a>(&self, scrubbed: &'a str, margin: usize) -> &'a str {
         if margin >= scrubbed.len() {
             return "";
@@ -252,13 +254,15 @@ impl Scrubber {
     /// Scrub all of `text`, then cut it (see [`Scrubber::cut_scrubbed`]).
     /// Scrubbing first means a value straddling the cut is replaced whole,
     /// never left as a fragment. Do not pass text that was already scrubbed:
-    /// scrubbing twice can rewrite a handle whose text contains a value.
+    /// scrubbing twice can rewrite a handle whose text contains a value. The
+    /// result may exceed `cap` by the marker length.
     pub fn scrub_then_cut(&self, text: &str, cap: usize, keep: Keep, marker: &str) -> String {
         self.cut_scrubbed(&self.scrub_str(text), cap, keep, marker)
     }
 
     /// Length of the longest proper suffix of a handle (at least `}}`) that
-    /// `text` starts with.
+    /// `text` starts with. On a Tail keep this can also drop a leading `}}`
+    /// of real output.
     fn partial_handle_suffix(&self, text: &str) -> usize {
         self.handles
             .iter()

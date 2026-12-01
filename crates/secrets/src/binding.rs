@@ -33,6 +33,8 @@ pub enum BindingError {
     BadToolPattern(String),
     #[error("URL prefix `{0}` is not an absolute http(s) URL")]
     BadUrlPrefix(String),
+    #[error("URL prefix `{0}` can never match: {1}")]
+    UnmatchableUrlPrefix(String, &'static str),
     #[error("path pattern `{0}`: {1}")]
     BadPath(String, String),
     #[error("empty entry in `{0}`")]
@@ -70,7 +72,26 @@ impl Binding {
         }
         for u in &self.url_prefixes {
             match url::Url::parse(u) {
-                Ok(p) if matches!(p.scheme(), "http" | "https") && p.host_str().is_some() => {}
+                Ok(p) if matches!(p.scheme(), "http" | "https") && p.host_str().is_some() => {
+                    if has_userinfo(&p) {
+                        return Err(BindingError::UnmatchableUrlPrefix(
+                            u.clone(),
+                            "it has userinfo, and URLs with userinfo never match",
+                        ));
+                    }
+                    let raw_path = u.splitn(4, '/').nth(3).unwrap_or("");
+                    let raw_path = raw_path.split(['?', '#']).next().unwrap_or("");
+                    let dotted = raw_path.split('/').any(|seg| {
+                        let d = seg.replace("%2e", ".").replace("%2E", ".");
+                        d == "." || d == ".."
+                    });
+                    if dotted || decoded_path(p.path()).is_none() {
+                        return Err(BindingError::UnmatchableUrlPrefix(
+                            u.clone(),
+                            "its path has an encoded `/` or `\\`, or a `.`/`..` segment; bind with `hosts` instead",
+                        ));
+                    }
+                }
                 _ => return Err(BindingError::BadUrlPrefix(u.clone())),
             }
         }
@@ -115,10 +136,13 @@ impl Binding {
 }
 
 fn norm_host(h: &str) -> String {
-    h.trim_start_matches('[')
-        .trim_end_matches(']')
-        .trim_end_matches('.')
-        .to_ascii_lowercase()
+    let h = h.trim_start_matches('[').trim_end_matches(']');
+    // One trailing dot only: `a.` is `a`, but `a..` stays `a.` and `.` stays `.`.
+    let h = match h.strip_suffix('.') {
+        Some(rest) if !rest.is_empty() => rest,
+        _ => h,
+    };
+    h.to_ascii_lowercase()
 }
 
 /// Whether a URL carries userinfo (`user@`, `user:pass@`, `:pass@`).
@@ -329,6 +353,37 @@ mod tests {
         y.url_prefixes = vec!["https://example.com/api".into()];
         assert!(ok(&y, SecretTarget::Url("https://example.com./api/x".into())));
         assert!(!ok(&y, SecretTarget::Url("https://:p@example.com/api".into())));
+    }
+
+    #[test]
+    fn unmatchable_url_prefixes_are_refused_at_validate() {
+        for u in [
+            "https://user@example.com/api",
+            "https://:pw@example.com/api",
+            "https://gitlab.com/api/projects/grp%2Fproj",
+            "https://example.com/a%5Cb",
+            "https://example.com/a/%2E%2e/b",
+            "https://example.com/a/../b",
+            "https://example.com/a/./b",
+        ] {
+            let mut x = b(&["t"]);
+            x.url_prefixes = vec![u.into()];
+            assert!(
+                matches!(x.validate(), Err(BindingError::UnmatchableUrlPrefix(..))),
+                "{u}"
+            );
+        }
+        let mut x = b(&["t"]);
+        x.url_prefixes = vec!["https://example.com/a%20b/v1.2/".into()];
+        assert!(x.validate().is_ok());
+    }
+
+    #[test]
+    fn norm_host_strips_one_trailing_dot_only() {
+        assert_eq!(norm_host("A.B."), "a.b");
+        assert_eq!(norm_host("a.."), "a.");
+        assert_eq!(norm_host("."), ".");
+        assert_eq!(norm_host("[::1]"), "::1");
     }
 
     #[test]

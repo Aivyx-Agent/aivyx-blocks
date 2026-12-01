@@ -64,6 +64,9 @@ These are stated, not bugs:
   caught.
 - A secret bound to a file-writing tool lands in the file. A secret in a
   file *path* is refused (`Refusal::InPath`), but not in file content.
+- A URL with an encoded `/` or `\` in its path (e.g. GitLab
+  `projects/grp%2Fproj`) never matches a `url_prefixes` binding (`validate`
+  refuses such a prefix); bind such APIs with `hosts` instead.
 - Zeroizing: `SecretValue` is zeroized on drop; the resolved input and the
   `Scrubber` hold copies that are not (a follow-up).
 
