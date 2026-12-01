@@ -29,7 +29,11 @@ impl std::fmt::Debug for Resolved {
 
 /// Why a call carrying handles was refused. `Display` is the text the model
 /// sees: it names secrets and tools, never values.
+///
+/// Non-exhaustive: match with a catch-all arm, since later releases may add
+/// reasons.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Refusal {
     Malformed(String),
     Unknown {
@@ -46,6 +50,12 @@ pub enum Refusal {
         name: String,
         target: String,
     },
+    /// A substituted value (in any form the scrubber knows) is part of the
+    /// call's file path target: a path is shown, logged and matched as
+    /// plain text, so it can't carry a secret.
+    InPath {
+        secret: String,
+    },
 }
 
 impl Refusal {
@@ -55,6 +65,7 @@ impl Refusal {
             Refusal::Unknown { name, .. }
             | Refusal::Tool { name, .. }
             | Refusal::Target { name, .. } => Some(name),
+            Refusal::InPath { secret } => Some(secret),
         }
     }
 
@@ -64,6 +75,7 @@ impl Refusal {
             Refusal::Unknown { .. } => "unknown",
             Refusal::Tool { .. } => "tool",
             Refusal::Target { .. } => "target",
+            Refusal::InPath { .. } => "path",
         }
     }
 }
@@ -102,6 +114,9 @@ impl std::fmt::Display for Refusal {
             Refusal::Target { name, target } => {
                 write!(f, "secret {name} may not be sent to {target}")
             }
+            Refusal::InPath { secret } => {
+                write!(f, "secret {secret} can't be used in a file path")
+            }
         }
     }
 }
@@ -125,6 +140,11 @@ pub fn bound_here(infos: &[SecretInfo], tool: &str) -> Vec<String> {
 /// entries passed, so a caller that wants the full list must rebuild it with
 /// `bound_here(&all_infos, tool)`. Refusals never contain values: the target
 /// text is scrubbed before it is stored.
+///
+/// A `SecretTarget::Path` target containing any substituted value, in any
+/// form the scrubber covers, is refused with `Refusal::InPath` before the
+/// binding's narrowing lists are checked. A tool with two paths (a move)
+/// reports one as its target; the caller checks the other itself.
 pub fn resolve(
     input: &Value,
     tool: &str,
@@ -160,6 +180,21 @@ pub fn resolve(
     let mut out = input.clone();
     replace_all(&mut out, &names, secrets);
     let target = target_of(&out);
+    if let Some(SecretTarget::Path(p)) = &target {
+        let text = p.to_string_lossy();
+        if scrubber.scrub_str(&text) != *text {
+            // Name the secret whose value is there (the first, in handle order).
+            let secret = names
+                .iter()
+                .find(|n| {
+                    let one = Scrubber::new(&[(n.as_str(), secrets[*n].1.expose())]);
+                    one.scrub_str(&text) != *text
+                })
+                .unwrap_or(&names[0])
+                .clone();
+            return Err(Refusal::InPath { secret });
+        }
+    }
     for name in &names {
         let (info, _) = &secrets[name];
         if !info.binding.allows_target(target.as_ref()) {
@@ -318,6 +353,74 @@ mod tests {
         assert_eq!(r.input["a"][1], "s3cr3t-tok");
         assert_eq!(r.input["{{secret:tok}}"], 1);
         assert!(r.input.as_object().unwrap().len() == 2);
+    }
+
+    fn path_target(v: &Value) -> Option<SecretTarget> {
+        v["path"]
+            .as_str()
+            .map(|p| SecretTarget::Path(std::path::PathBuf::from(p)))
+    }
+
+    #[test]
+    fn a_secret_in_a_file_path_is_refused() {
+        let m: HashMap<_, _> = [entry("tok", "s3cr3t-tok", &["fs.write"], &[])].into();
+        let input = json!({"path": "/srv/{{secret:tok}}/a", "content": "x"});
+        let e = resolve(&input, "fs.write", &m, path_target).unwrap_err();
+        assert_eq!(e.reason(), "path");
+        assert_eq!(e.secret(), Some("tok"));
+        assert_eq!(e.to_string(), "secret tok can't be used in a file path");
+        assert!(!format!("{e:?}").contains("s3cr3t-tok"));
+    }
+
+    #[test]
+    fn a_secret_in_file_content_is_not_a_path_refusal() {
+        let m: HashMap<_, _> = [entry("tok", "s3cr3t-tok", &["fs.write"], &[])].into();
+        let input = json!({"path": "/srv/a", "content": "{{secret:tok}}"});
+        assert!(
+            resolve(&input, "fs.write", &m, path_target)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn an_encoded_secret_in_a_path_is_refused() {
+        // The tool may build the path from an encoded form of the value.
+        use base64::Engine as _;
+        let v = "hunter2!?xyz";
+        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v);
+        for p in [
+            format!("/srv/{b64}"),
+            "/srv/hunter2%21%3Fxyz".to_string(),
+            "/srv/hunter2%21%3fxyz".to_string(),
+        ] {
+            let m: HashMap<_, _> = [entry("pw", v, &["fs.write"], &[])].into();
+            let path_of = |_: &Value| Some(SecretTarget::Path(p.clone().into()));
+            let input = json!({"content": "{{secret:pw}}"});
+            let e = resolve(&input, "fs.write", &m, path_of).unwrap_err();
+            assert_eq!(e.reason(), "path", "{p}");
+        }
+    }
+
+    #[test]
+    fn the_path_refusal_names_the_secret_in_the_path() {
+        let m: HashMap<_, _> = [
+            entry("aaa-key", "s3cr3t-aaa", &["fs.write"], &[]),
+            entry("bbb-key", "s3cr3t-bbb", &["fs.write"], &[]),
+        ]
+        .into();
+        let input = json!({"path": "/x/{{secret:bbb-key}}", "content": "{{secret:aaa-key}}"});
+        let e = resolve(&input, "fs.write", &m, path_target).unwrap_err();
+        assert_eq!(e.secret(), Some("bbb-key"));
+    }
+
+    #[test]
+    fn the_path_refusal_comes_before_path_narrowing() {
+        let mut m: HashMap<_, _> = [entry("tok", "s3cr3t-tok", &["fs.write"], &[])].into();
+        m.get_mut("tok").unwrap().0.binding.paths = vec!["/srv/**".into()];
+        let input = json!({"path": "/etc/{{secret:tok}}"});
+        let e = resolve(&input, "fs.write", &m, path_target).unwrap_err();
+        assert_eq!(e.reason(), "path");
     }
 
     #[test]
