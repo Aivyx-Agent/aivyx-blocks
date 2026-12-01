@@ -38,10 +38,18 @@ checked as the real host.
 
 - `resolve(input, tool, secrets, target_of)` returns `Ok(None)` when the
   input has no handles, `Ok(Some(Resolved))` with the substituted input, the
-  names used and a `Scrubber`, or a `Refusal` whose `Display` names secrets
+  names used and a `Scrubber`, or a `Refusal` (including `InPath`, a secret
+  in a file path target) whose `Display` names secrets
   and tools but never values.
-- `Scrubber` replaces known values (plain, URL-encoded, base64 and similar
-  encodings) in tool output with their handles.
+- `Scrubber` replaces known values (plain, percent-encoded, and base64 in
+  standard and URL-safe alphabets, padded and unpadded) in tool output with
+  their handles. For output a tool caps: `scrub_then_cut(text, cap, Keep,
+  marker)` scrubs the whole text, then cuts it, so a value straddling the cut
+  is replaced whole and a partial handle at the edge is dropped. When a reader
+  already dropped the head of a stream, scrub what is left and pass it to
+  `strip_leading_fragment(scrubbed, edge_margin())` (this removes
+  `edge_margin()` bytes of real text, the trade-off for leaving no fragment).
+  `cut_scrubbed` is the cut alone, for text already scrubbed.
 - `SecretStore` is the storage trait; `MemoryStore` is an in-memory
   implementation. `prompt_block` renders the names (never values) for the
   model's prompt.
@@ -54,7 +62,10 @@ These are stated, not bugs:
   unrecognised way) escapes scrubbing.
 - Base64 inside a larger blob, and text that has been JSON-escaped, are not
   caught.
-- A secret bound to a file-writing tool lands in the file.
+- A secret bound to a file-writing tool lands in the file. A secret in a
+  file *path* is refused (`Refusal::InPath`), but not in file content.
+- Zeroizing: `SecretValue` is zeroized on drop; the resolved input and the
+  `Scrubber` hold copies that are not (a follow-up).
 
 Binding is the control: bind a secret only to the tools and targets that
 should see it.
