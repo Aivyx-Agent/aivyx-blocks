@@ -117,7 +117,32 @@ impl Binding {
 fn norm_host(h: &str) -> String {
     h.trim_start_matches('[')
         .trim_end_matches(']')
+        .trim_end_matches('.')
         .to_ascii_lowercase()
+}
+
+/// Whether a URL carries userinfo (`user@`, `user:pass@`, `:pass@`).
+fn has_userinfo(u: &url::Url) -> bool {
+    !u.username().is_empty() || u.password().is_some()
+}
+
+/// The path part decoded for comparison, or `None` when it can't be trusted:
+/// an encoded `/` or `\`, or a `.`/`..` segment once decoded (up to twice, so
+/// `%252e` is caught too).
+fn decoded_path(path: &str) -> Option<String> {
+    use percent_encoding::percent_decode_str;
+    let lower = path.to_ascii_lowercase();
+    if lower.contains("%2f") || lower.contains("%5c") {
+        return None;
+    }
+    let once = percent_decode_str(path).decode_utf8().ok()?.into_owned();
+    let twice = percent_decode_str(&once).decode_utf8().ok()?.into_owned();
+    for d in [&once, &twice] {
+        if d.contains('\\') || d.split('/').any(|seg| seg == ".." || seg == ".") {
+            return None;
+        }
+    }
+    Some(once)
 }
 
 fn host_matches(allowed: &str, target: &SecretTarget) -> bool {
@@ -125,6 +150,7 @@ fn host_matches(allowed: &str, target: &SecretTarget) -> bool {
         SecretTarget::Host(h) => norm_host(h),
         SecretTarget::Url(u) => match url::Url::parse(u)
             .ok()
+            .filter(|u| !has_userinfo(u))
             .and_then(|u| u.host_str().map(norm_host))
         {
             Some(h) => h,
@@ -145,12 +171,15 @@ fn url_prefix_matches(prefix: &str, target: &SecretTarget) -> bool {
     if p.scheme() != t.scheme()
         || p.host_str().map(norm_host) != t.host_str().map(norm_host)
         || p.port_or_known_default() != t.port_or_known_default()
-        || !t.username().is_empty()
-        || t.password().is_some()
+        || has_userinfo(&t)
+        || has_userinfo(&p)
     {
         return false;
     }
-    let (pp, tp) = (p.path(), t.path());
+    let (Some(pp), Some(tp)) = (decoded_path(p.path()), decoded_path(t.path())) else {
+        return false;
+    };
+    let (pp, tp) = (pp.as_str(), tp.as_str());
     tp == pp
         || (tp.starts_with(pp) && (pp.ends_with('/') || tp.as_bytes().get(pp.len()) == Some(&b'/')))
 }
@@ -260,6 +289,46 @@ mod tests {
         assert!(!ok("http://example.com/api"));
         assert!(!ok("https://example.com:8443/api"));
         assert!(!ok("https://user@evil.com/api"));
+    }
+
+    #[test]
+    fn percent_encoded_traversal_does_not_match_a_prefix() {
+        let mut x = b(&["web.fetch"]);
+        x.url_prefixes = vec!["https://example.com/api/".into()];
+        let ok = |u: &str| x.allows_target(Some(&SecretTarget::Url(u.into())));
+        assert!(ok("https://example.com/api/v1"));
+        assert!(ok("https://example.com/api/a%20b"));
+        for u in [
+            "https://example.com/api/%2e%2e/admin",
+            "https://example.com/api/%2E%2E/admin",
+            "https://example.com/api/.%2e/admin",
+            "https://example.com/api/%252e%252e/admin",
+            "https://example.com/api/..%2fadmin",
+            "https://example.com/api/..%2Fadmin",
+            "https://example.com/api/..%5cadmin",
+            "https://example.com/api/..%5Cadmin",
+            "https://example.com/api/a%2fb",
+            "https://example.com/api/a%5Cb",
+            "https://example.com/api%2f..%2fadmin",
+        ] {
+            assert!(!ok(u), "{u}");
+        }
+    }
+
+    #[test]
+    fn hosts_ignore_a_trailing_dot_and_case_and_refuse_userinfo() {
+        let mut x = b(&["t"]);
+        x.hosts = vec!["Box.Lan.".into()];
+        let ok = |x: &Binding, t: SecretTarget| x.allows_target(Some(&t));
+        assert!(ok(&x, SecretTarget::Host("BOX.lan".into())));
+        assert!(ok(&x, SecretTarget::Host("box.lan.".into())));
+        assert!(ok(&x, SecretTarget::Url("https://box.lan./x".into())));
+        assert!(!ok(&x, SecretTarget::Url("https://user@box.lan/x".into())));
+        assert!(!ok(&x, SecretTarget::Url("https://u:p@box.lan/x".into())));
+        let mut y = b(&["t"]);
+        y.url_prefixes = vec!["https://example.com/api".into()];
+        assert!(ok(&y, SecretTarget::Url("https://example.com./api/x".into())));
+        assert!(!ok(&y, SecretTarget::Url("https://:p@example.com/api".into())));
     }
 
     #[test]
