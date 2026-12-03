@@ -351,8 +351,14 @@ mod tests {
         assert!(!ok(&x, SecretTarget::Url("https://u:p@box.lan/x".into())));
         let mut y = b(&["t"]);
         y.url_prefixes = vec!["https://example.com/api".into()];
-        assert!(ok(&y, SecretTarget::Url("https://example.com./api/x".into())));
-        assert!(!ok(&y, SecretTarget::Url("https://:p@example.com/api".into())));
+        assert!(ok(
+            &y,
+            SecretTarget::Url("https://example.com./api/x".into())
+        ));
+        assert!(!ok(
+            &y,
+            SecretTarget::Url("https://:p@example.com/api".into())
+        ));
     }
 
     #[test]
