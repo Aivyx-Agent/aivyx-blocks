@@ -495,7 +495,7 @@ tool = "fs.read"
 
     #[test]
     fn rescoring_a_legacy_input_leaves_it_legacy() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let snaps = crate::snapshot::load_dir(&root.join("fixtures/tools")).unwrap();
         let scs = crate::scenario::load_dir(&root.join("scenarios"), &snaps).unwrap();
         let out = rescore_file(

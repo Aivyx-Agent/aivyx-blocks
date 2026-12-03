@@ -1,10 +1,12 @@
 [package]
 name = "aivyx-vision-svg"
+repository.workspace = true
+rust-version.workspace = true
 description = "LLM-prompted SVG generation, sanitized before return -- the vector/graphic-design slice of the Aivyx-Vision toolset"
-version = "0.1.0"
-edition = "2024"
-license = "BUSL-1.1"
-publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
 
 [dependencies]
 async-trait = "0.1.89"

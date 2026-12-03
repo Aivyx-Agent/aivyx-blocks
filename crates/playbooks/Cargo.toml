@@ -1,13 +1,15 @@
 [package]
 name = "aivyx-playbooks"
+repository.workspace = true
+rust-version.workspace = true
 description = "Playbooks for agents: frozen, checked tool-call sequences that run without the model"
-version = "0.1.0"
-edition = "2024"
-license = "BUSL-1.1"
-publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
 
 [dependencies]
-aivyx-secrets = { git = "https://github.com/Aivyx-Agent/aivyx-secrets", rev = "5b871c32999c6d281f0bda5fae4faa684449b9df" }
+aivyx-secrets = { workspace = true }
 async-trait = "0.1"
 regex = "1"
 serde = { version = "1", features = ["derive"] }

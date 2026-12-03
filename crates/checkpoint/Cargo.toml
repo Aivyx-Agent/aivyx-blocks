@@ -1,10 +1,12 @@
 [package]
 name = "aivyx-checkpoint"
+repository.workspace = true
+rust-version.workspace = true
 description = "Git-ref checkpoint/rollback for agent tool calls: snapshot a worktree to a shadow ref before a mutating call, restore it on demand, without touching the user's HEAD, index, or worktree"
-version = "0.1.0"
-edition = "2024"
-license = "BUSL-1.1"
-publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
 
 [dependencies]
 tokio = { version = "1.52.3", features = ["process", "time", "macros"] }

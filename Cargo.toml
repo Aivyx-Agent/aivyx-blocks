@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "BUSL-1.1"
+rust-version = "1.88"
+repository = "https://github.com/Aivyx-Agent/aivyx-blocks"
+publish = false
+
+[workspace.dependencies]
+aivyx-broker = { path = "crates/broker" }
+aivyx-checkpoint = { path = "crates/checkpoint" }
+aivyx-confine = { path = "crates/confine" }
+aivyx-fieldnotes = { path = "crates/fieldnotes" }
+aivyx-injection-guard = { path = "crates/injection-guard" }
+aivyx-kvcache = { path = "crates/kvcache" }
+aivyx-pack = { path = "crates/pack" }
+aivyx-playbooks = { path = "crates/playbooks" }
+aivyx-recall = { path = "crates/recall" }
+aivyx-route = { path = "crates/route" }
+aivyx-secrets = { path = "crates/secrets" }
+aivyx-skills = { path = "crates/skills" }
+aivyx-stencil = { path = "crates/stencil" }
+aivyx-vision-core = { path = "crates/vision-core" }
+aivyx-vision-mold = { path = "crates/vision-mold" }
+aivyx-vision-svg = { path = "crates/vision-svg" }
+aivyx-yubi = { path = "crates/yubi" }

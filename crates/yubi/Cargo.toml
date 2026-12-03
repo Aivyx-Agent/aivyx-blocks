@@ -1,10 +1,12 @@
 [package]
 name = "aivyx-yubi"
+repository.workspace = true
+rust-version.workspace = true
 description = "Hardware-backed Ed25519 signing via a YubiKey's OpenPGP card applet"
-version = "0.1.0"
-edition = "2024"
-license = "BUSL-1.1"
-publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
 
 [dependencies]
 openpgp-card = "0.7"

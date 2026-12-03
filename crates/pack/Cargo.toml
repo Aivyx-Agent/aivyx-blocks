@@ -1,18 +1,16 @@
-[workspace]
-
 [package]
 name = "aivyx-pack"
 description = "Signed pack bundles for Aivyx vertical packs — build, sign, verify, unpack"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.85"
-license = "BUSL-1.1"
-publish = false
-repository = "https://github.com/Aivyx-Agent/aivyx-pack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
 
 [dependencies]
 # `is_valid_name` for `requires_secrets`.
-aivyx-secrets = { git = "https://github.com/Aivyx-Agent/aivyx-secrets", rev = "5b871c32999c6d281f0bda5fae4faa684449b9df" }
+aivyx-secrets = { workspace = true }
 base64 = "0.22"
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 flate2 = "1"
@@ -27,7 +25,7 @@ toml = "0.8"
 # YubiKey signing (`build --yubikey`, `yubikey-init`). Off by default: it
 # needs libpcsclite at build time, and the default build must stay free of
 # hardware dependencies.
-aivyx-yubi = { git = "https://github.com/Aivyx-Agent/aivyx-yubi", rev = "6dce9d40aa2698a36bbc62d18359a21a8ba79c9e", optional = true }
+aivyx-yubi = { workspace = true, optional = true }
 # Same version aivyx-yubi 6dce9d4 uses; needed to name `Card<Transaction>`
 # in `yubikey::init_card`'s signature (aivyx-yubi does not re-export it).
 openpgp-card = { version = "0.7", optional = true }

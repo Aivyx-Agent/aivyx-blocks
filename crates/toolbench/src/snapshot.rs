@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn captured_snapshot_grammars_compile() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/tools");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/tools");
         for f in ["coder.json", "pa.json"] {
             let text = std::fs::read_to_string(dir.join(f)).unwrap();
             let snap: Snapshot = serde_json::from_str(&text).unwrap();

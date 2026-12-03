@@ -372,7 +372,7 @@ tool = "fs.write"
     /// The committed scenarios load against the committed snapshots.
     #[test]
     fn the_repository_scenarios_are_valid() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let snaps = crate::snapshot::load_dir(&root.join("fixtures/tools")).unwrap();
         let all = load_dir(&root.join("scenarios"), &snaps).unwrap();
         assert_eq!(all.len(), 60);

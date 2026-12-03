@@ -1,5 +1,7 @@
 [package]
 name = "aivyx-stencil"
+repository.workspace = true
+rust-version.workspace = true
 description = "Grammar-constrained tool calls for local models: a JSON Schema admitting only a valid call (shared by aivyx-pa and aivyx-toolbench)"
 version.workspace = true
 edition.workspace = true
