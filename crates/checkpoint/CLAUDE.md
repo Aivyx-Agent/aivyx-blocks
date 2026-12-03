@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Part of [aivyx-blocks](../../README.md).** Run commands from the repo root with `-p aivyx-checkpoint` (e.g. `cargo test -p aivyx-checkpoint`). CI, LICENSE and `deny.toml` are the workspace's, at the root; this crate has none of its own.
+
 This file provides guidance to Claude Code (claude.ai/code) when working
 with code in this repository.
 
@@ -27,13 +29,13 @@ depend on this crate.
 ## Build, test, lint
 
 ```sh
-cargo build
-cargo test
-cargo clippy --all-targets
-cargo fmt
+cargo build -p aivyx-checkpoint
+cargo test -p aivyx-checkpoint
+cargo clippy -p aivyx-checkpoint --all-targets
+cargo fmt -p aivyx-checkpoint
 ```
 
-Single crate, no workspace — no `-p` flag needed. Single test:
+One crate of the aivyx-blocks workspace. Single test:
 `cargo test <test_name>`. All tests use real git fixtures (via
 `test_support::init_repo`) rather than mocking git — there is no in-memory
 git stand-in anywhere in this crate.

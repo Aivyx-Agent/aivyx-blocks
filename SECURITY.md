@@ -1,10 +1,9 @@
 # Security Policy
 
-aivyx-blocks is a library, not a standalone application — it
-provides the shared building blocks (secret handles, confinement, routing, packs, …), consumed by
-`aivyx-pa` and `aivyx-coder` as a dependency. A vulnerability here is
-usually most consequential in how it affects one of those two
-consuming projects, and should still be reported.
+aivyx-blocks holds the shared building blocks of `aivyx-pa` and
+`aivyx-coder`: libraries, plus three tools (`aivyx-broker`, `aivyx-pack`,
+`toolbench`). A vulnerability here usually matters most through one of
+those two products, and should still be reported.
 
 This is not a bug bounty program.
 

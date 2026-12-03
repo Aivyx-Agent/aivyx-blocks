@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Part of [aivyx-blocks](../../README.md).** Run commands from the repo root with `-p aivyx-yubi` (e.g. `cargo test -p aivyx-yubi`). CI, LICENSE and `deny.toml` are the workspace's, at the root; this crate has none of its own.
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## What this is
@@ -20,9 +22,9 @@ firmware 5.2.3).
 ## Build, run, test, lint
 
 ```sh
-cargo build
-cargo test
-cargo clippy --all-targets
+cargo build -p aivyx-yubi
+cargo test -p aivyx-yubi
+cargo clippy -p aivyx-yubi --all-targets
 ```
 
 **Requires `pcscd` running** to talk to a real card — a new system

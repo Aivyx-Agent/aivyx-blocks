@@ -1,6 +1,8 @@
 # aivyx-vision
 
-[![License: BUSL-1.1](https://img.shields.io/badge/license-BUSL--1.1-blue.svg)](LICENSE)
+> **Archived repo guide.** aivyx-vision was its own repository until aivyx-blocks 1.0.0; its crates now live in `crates/` (see the [root README](../../../README.md)) and are built and tested from the repo root.
+
+[![License: BUSL-1.1](https://img.shields.io/badge/license-BUSL--1.1-blue.svg)](../../../LICENSE)
 
 Part of the [Aivyx Ecosystem](https://aivyx-ecosystem.com/building-blocks/): a shared building block of [Aivyx PA](https://aivyx-ecosystem.com/pa/) and [aivyx-coder](https://aivyx-ecosystem.com/coder/).
 
@@ -54,5 +56,5 @@ for configuration and trade-offs.
 ## Licence
 
 Source-available under BUSL-1.1: free for personal and other
-non-commercial use. See [`LICENSE`](LICENSE) and
-[`COMMERCIAL.md`](COMMERCIAL.md).
+non-commercial use. See [`LICENSE`](../../../LICENSE) and
+[`COMMERCIAL.md`](../../../COMMERCIAL.md).

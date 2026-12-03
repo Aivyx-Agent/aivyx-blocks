@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Part of [aivyx-blocks](../../README.md).** Run commands from the repo root with `-p aivyx-route` (e.g. `cargo test -p aivyx-route`). CI, LICENSE and `deny.toml` are the workspace's, at the root; this crate has none of its own.
+
 This file provides guidance to Claude Code (claude.ai/code) when working
 with code in this repository.
 
@@ -19,13 +21,13 @@ crate is Part 1; Parts 2–4 live in `aivyx-coder`, `aivyx-pa`,
 ## Build, test, lint
 
 ```sh
-cargo build --all-features
-cargo test --all-features
-cargo clippy --all-targets --all-features -- -D warnings
+cargo build -p aivyx-route --all-features
+cargo test -p aivyx-route --all-features
+cargo clippy -p aivyx-route --all-targets --all-features -- -D warnings
 cargo deny check licenses
 ```
 
-Single crate, no workspace — no `-p` flag needed. Plain `cargo test`
+One crate of the aivyx-blocks workspace. Plain `cargo test`
 skips the discovery clients (feature `discovery`, off by default).
 
 ## Stable surface

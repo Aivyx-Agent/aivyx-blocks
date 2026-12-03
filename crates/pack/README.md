@@ -8,8 +8,8 @@ The signed bundle format for **Aivyx vertical packs** — shared by
 and unpack packs with exactly the same code. A small library (build, sign,
 verify, unpack) plus an `aivyx-pack` command for pack publishers.
 
-Source-available under [BUSL-1.1](LICENSE) — free for personal and
-non-commercial use; see [`COMMERCIAL.md`](COMMERCIAL.md).
+Source-available under [BUSL-1.1](../../LICENSE) — free for personal and
+non-commercial use; see [`COMMERCIAL.md`](../../COMMERCIAL.md).
 
 ## The bundle
 

@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Part of [aivyx-blocks](../../README.md).** Run commands from the repo root with `-p aivyx-injection-guard` (e.g. `cargo test -p aivyx-injection-guard`). CI, LICENSE and `deny.toml` are the workspace's, at the root; this crate has none of its own.
+
 This file provides guidance to Claude Code (claude.ai/code) when working
 with code in this repository.
 
@@ -17,13 +19,13 @@ file only covers what's specific to working in this repo's code.
 ## Build, test, lint
 
 ```sh
-cargo build
-cargo test
-cargo clippy --all-targets
-cargo fmt
+cargo build -p aivyx-injection-guard
+cargo test -p aivyx-injection-guard
+cargo clippy -p aivyx-injection-guard --all-targets
+cargo fmt -p aivyx-injection-guard
 ```
 
-Single crate, no workspace — no `-p` flag needed. Single test:
+One crate of the aivyx-blocks workspace. Single test:
 `cargo test <test_name>`.
 
 ## Architecture

@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Part of [aivyx-blocks](../../README.md).** Run commands from the repo root with `-p aivyx-kvcache` (e.g. `cargo test -p aivyx-kvcache`). CI, LICENSE and `deny.toml` are the workspace's, at the root; this crate has none of its own.
+
 This file provides guidance to Claude Code (claude.ai/code) when working
 with code in this repository.
 
@@ -27,10 +29,10 @@ of which prefix each slot currently, physically holds).
 ## Build, test, lint
 
 ```sh
-cargo build
-cargo test
-cargo clippy --all-targets
-cargo fmt
+cargo build -p aivyx-kvcache
+cargo test -p aivyx-kvcache
+cargo clippy -p aivyx-kvcache --all-targets
+cargo fmt -p aivyx-kvcache
 ```
 
 Single crate (a library plus one `aivyx-kvcache` CLI binary under

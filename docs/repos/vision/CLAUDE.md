@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Archived repo guide.** aivyx-vision was its own repository until aivyx-blocks 1.0.0; its crates now live in `crates/` (see the [root README](../../../README.md)) and are built and tested from the repo root.
+
 This file provides guidance to Claude Code (claude.ai/code) when working
 with code in this repository.
 

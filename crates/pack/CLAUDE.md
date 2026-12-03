@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Part of [aivyx-blocks](../../README.md).** Run commands from the repo root with `-p aivyx-pack` (e.g. `cargo test -p aivyx-pack`). CI, LICENSE and `deny.toml` are the workspace's, at the root; this crate has none of its own.
+
 This file provides guidance to Claude Code (claude.ai/code) when working
 with code in this repository.
 
@@ -14,9 +16,9 @@ share one implementation. See `README.md` for the format.
 ## Build, test, lint
 
 ```sh
-cargo test
-cargo test --features test-util     # YubiKey code against aivyx-yubi's FakeCard
-cargo clippy --all-targets --all-features -- -D warnings
+cargo test -p aivyx-pack
+cargo test -p aivyx-pack --features test-util     # YubiKey code against aivyx-yubi's FakeCard
+cargo clippy -p aivyx-pack --all-targets --all-features -- -D warnings
 cargo deny check
 ```
 
@@ -29,7 +31,7 @@ the older files are hand-formatted, so a whole-repo `cargo fmt` is churn.
 
 ## Rules
 
-- **Consumers pin this crate by git rev, so this repo MUST stay public.**
+- **Consumers pin aivyx-blocks by tag, so aivyx-blocks MUST stay public.**
 - **Never change what an existing manifest format means.** Format 1 (tool
   packs) is frozen; format 2 is config-only. A new kind of pack is a new
   `format` number, dispatched in `Manifest::parse`.

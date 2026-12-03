@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Part of [aivyx-blocks](../../README.md).** Run commands from the repo root with `-p aivyx-secrets` (e.g. `cargo test -p aivyx-secrets`). CI, LICENSE and `deny.toml` are the workspace's, at the root; this crate has none of its own.
+
 This file provides guidance to Claude Code (claude.ai/code) when working
 with code in this repository.
 
@@ -15,13 +17,13 @@ those and calls `resolve` from its one dispatch point. See `README.md`.
 ## Build, test, lint
 
 ```sh
-cargo build
-cargo test
-cargo clippy --all-targets -- -D warnings
-cargo fmt
+cargo build -p aivyx-secrets
+cargo test -p aivyx-secrets
+cargo clippy -p aivyx-secrets --all-targets -- -D warnings
+cargo fmt -p aivyx-secrets
 ```
 
-Single crate, no workspace. Single test: `cargo test <test_name>`.
+One crate of the aivyx-blocks workspace. Single test: `cargo test <test_name>`.
 
 ## Modules
 

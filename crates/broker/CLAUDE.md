@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Part of [aivyx-blocks](../../README.md).** Run commands from the repo root with `-p aivyx-broker` (e.g. `cargo test -p aivyx-broker`). CI, LICENSE and `deny.toml` are the workspace's, at the root; this crate has none of its own.
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## What this is
@@ -33,12 +35,12 @@ upstream's models (loaded or not), host VRAM, and slot pressure.
 ## Build, run, test, lint
 
 ```sh
-cargo build
-cargo test
-cargo clippy --all-targets
-cargo fmt --check
+cargo build -p aivyx-broker
+cargo test -p aivyx-broker
+cargo clippy -p aivyx-broker --all-targets
+cargo fmt -p aivyx-broker --check
 
-cargo run -- --llama-server-url http://127.0.0.1:8080 --kvcache-store-path ~/.local/state/aivyx-broker/kvcache
+cargo run -p aivyx-broker -- --llama-server-url http://127.0.0.1:8080 --kvcache-store-path ~/.local/state/aivyx-broker/kvcache
 ```
 
 Loopback-only, no auth — same trust model as `llama-server` itself. Not

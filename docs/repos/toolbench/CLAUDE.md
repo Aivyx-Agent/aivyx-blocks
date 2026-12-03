@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Archived repo guide.** aivyx-toolbench was its own repository until aivyx-blocks 1.0.0; its crates now live in `crates/` (see the [root README](../../../README.md)) and are built and tested from the repo root.
+
 Two crates: `crates/aivyx-stencil` (pure tool-call grammar; consumers:
 aivyx-pa by git rev) and `crates/toolbench` (benchmark CLI).
 

@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Part of [aivyx-blocks](../../README.md).** Run commands from the repo root with `-p aivyx-playbooks` (e.g. `cargo test -p aivyx-playbooks`). CI, LICENSE and `deny.toml` are the workspace's, at the root; this crate has none of its own.
+
 `aivyx-playbooks`: the playbook format, validation, placeholders, the
 approval text, the step loop (checks, retries, captures, reports) and
 freezing, shared by `aivyx-pa` and `aivyx-coder` (pinned by rev). No I/O:
@@ -7,9 +9,9 @@ products supply the step executor, files, field notes and the scrubber.
 Spec: `aivyx-ecosystem/docs/superpowers/specs/2026-12-03-playbooks-design.md`.
 
 ```sh
-cargo test
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
+cargo test -p aivyx-playbooks
+cargo clippy -p aivyx-playbooks --all-targets -- -D warnings
+cargo fmt -p aivyx-playbooks --check
 cargo deny check
 ```
 

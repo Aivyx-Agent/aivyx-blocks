@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Part of [aivyx-blocks](../../README.md).** Run commands from the repo root with `-p aivyx-fieldnotes` (e.g. `cargo test -p aivyx-fieldnotes`). CI, LICENSE and `deny.toml` are the workspace's, at the root; this crate has none of its own.
+
 This file provides guidance to Claude Code (claude.ai/code) when working
 with code in this repository.
 
@@ -13,14 +15,14 @@ UI or audit of its own: products implement `NotesStore`. See `README.md`.
 ## Build, test, lint
 
 ```sh
-cargo build
-cargo test
-cargo clippy --all-targets -- -D warnings
+cargo build -p aivyx-fieldnotes
+cargo test -p aivyx-fieldnotes
+cargo clippy -p aivyx-fieldnotes --all-targets -- -D warnings
 cargo deny check
-cargo fmt
+cargo fmt -p aivyx-fieldnotes
 ```
 
-Single crate, no workspace. Single test: `cargo test <test_name>`.
+One crate of the aivyx-blocks workspace. Single test: `cargo test <test_name>`.
 
 ## Modules
 
