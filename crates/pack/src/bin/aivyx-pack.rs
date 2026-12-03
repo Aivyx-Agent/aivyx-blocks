@@ -8,9 +8,8 @@ use std::process::ExitCode;
 
 use aivyx_pack::hub::{HubCheckOptions, hub_check, sign_hub_index};
 use aivyx_pack::{
-    AIVYX_PUBLISHER_KEYS, PackError, build_payload, describe, encode_verifying_key,
-    keygen_to_file, load_signing_key, read_any_manifest, read_bundle, verify_bundle,
-    write_bundle,
+    AIVYX_PUBLISHER_KEYS, PackError, build_payload, describe, encode_verifying_key, keygen_to_file,
+    load_signing_key, read_any_manifest, read_bundle, verify_bundle, write_bundle,
 };
 
 const USAGE: &str = "usage:
@@ -39,12 +38,35 @@ enum Signer {
 
 #[cfg_attr(not(feature = "yubikey"), allow(dead_code))]
 enum Command {
-    Keygen { keyfile: String },
-    Build { staging: String, signer: Signer, out: String },
-    YubikeyInit { serial: Option<String>, overwrite_existing_key: bool },
-    Inspect { file: String, trust: Vec<String>, allow_untrusted: bool },
-    Check { dir: String, allow_unchecked: bool },
-    New { dir: String, name: Option<String>, products: Option<String>, publisher: Option<String>, requires: Option<String>, optional: Option<String> },
+    Keygen {
+        keyfile: String,
+    },
+    Build {
+        staging: String,
+        signer: Signer,
+        out: String,
+    },
+    YubikeyInit {
+        serial: Option<String>,
+        overwrite_existing_key: bool,
+    },
+    Inspect {
+        file: String,
+        trust: Vec<String>,
+        allow_untrusted: bool,
+    },
+    Check {
+        dir: String,
+        allow_unchecked: bool,
+    },
+    New {
+        dir: String,
+        name: Option<String>,
+        products: Option<String>,
+        publisher: Option<String>,
+        requires: Option<String>,
+        optional: Option<String>,
+    },
     HubCheck {
         dir: String,
         trust: Vec<String>,
@@ -52,7 +74,10 @@ enum Command {
         require_signature: bool,
         site_dist: Option<String>,
     },
-    HubSign { dir: String, signer: Signer },
+    HubSign {
+        dir: String,
+        signer: Signer,
+    },
     Help,
 }
 
@@ -62,8 +87,14 @@ impl Command {
         matches!(
             self,
             Command::YubikeyInit { .. }
-                | Command::Build { signer: Signer::YubiKey { .. }, .. }
-                | Command::HubSign { signer: Signer::YubiKey { .. }, .. }
+                | Command::Build {
+                    signer: Signer::YubiKey { .. },
+                    ..
+                }
+                | Command::HubSign {
+                    signer: Signer::YubiKey { .. },
+                    ..
+                }
         )
     }
 }
@@ -88,9 +119,9 @@ fn parse(args: &[String]) -> Result<Command, String> {
     }
     match words.as_slice() {
         [] | ["help"] => Ok(Command::Help),
-        ["keygen", keyfile] => {
-            Ok(Command::Keygen { keyfile: operand("keyfile", keyfile)?.to_string() })
-        }
+        ["keygen", keyfile] => Ok(Command::Keygen {
+            keyfile: operand("keyfile", keyfile)?.to_string(),
+        }),
         ["build", staging, rest @ ..] => {
             let staging = operand("staging dir", staging)?;
             let (mut key, mut out, mut yubikey, mut serial) = (None, None, false, None);
@@ -140,7 +171,10 @@ fn parse(args: &[String]) -> Result<Command, String> {
                     other => return Err(format!("unknown option {other}")),
                 }
             }
-            Ok(Command::YubikeyInit { serial, overwrite_existing_key })
+            Ok(Command::YubikeyInit {
+                serial,
+                overwrite_existing_key,
+            })
         }
         ["inspect", file, rest @ ..] => {
             let file = operand("file", file)?;
@@ -156,7 +190,11 @@ fn parse(args: &[String]) -> Result<Command, String> {
                     other => return Err(format!("unknown option {other}")),
                 }
             }
-            Ok(Command::Inspect { file: file.to_string(), trust, allow_untrusted })
+            Ok(Command::Inspect {
+                file: file.to_string(),
+                trust,
+                allow_untrusted,
+            })
         }
         ["hub-check", dir, rest @ ..] => {
             let dir = operand("hub dir", dir)?;
@@ -216,7 +254,10 @@ fn parse(args: &[String]) -> Result<Command, String> {
                 (None, true) => Signer::YubiKey { serial },
                 (None, false) => return Err("hub-sign needs --key <keyfile> or --yubikey".into()),
             };
-            Ok(Command::HubSign { dir: dir.to_string(), signer })
+            Ok(Command::HubSign {
+                dir: dir.to_string(),
+                signer,
+            })
         }
         ["check", dir, rest @ ..] => {
             let dir = operand("pack dir", dir)?.to_string();
@@ -227,14 +268,21 @@ fn parse(args: &[String]) -> Result<Command, String> {
                     other => return Err(format!("unknown option {other}")),
                 }
             }
-            Ok(Command::Check { dir, allow_unchecked })
+            Ok(Command::Check {
+                dir,
+                allow_unchecked,
+            })
         }
         ["new", dir, rest @ ..] => {
             let dir = operand("pack dir", dir)?.to_string();
-            let (mut name, mut products, mut publisher, mut requires, mut optional) = (None, None, None, None, None);
+            let (mut name, mut products, mut publisher, mut requires, mut optional) =
+                (None, None, None, None, None);
             let mut it = rest.iter();
             while let Some(flag) = it.next() {
-                if !matches!(*flag, "--name" | "--products" | "--publisher" | "--requires" | "--optional") {
+                if !matches!(
+                    *flag,
+                    "--name" | "--products" | "--publisher" | "--requires" | "--optional"
+                ) {
                     return Err(format!("unknown option {flag}"));
                 }
                 let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
@@ -247,7 +295,14 @@ fn parse(args: &[String]) -> Result<Command, String> {
                     _ => optional = value,
                 }
             }
-            Ok(Command::New { dir, name, products, publisher, requires, optional })
+            Ok(Command::New {
+                dir,
+                name,
+                products,
+                publisher,
+                requires,
+                optional,
+            })
         }
         _ => Err("unknown command".into()),
     }
@@ -266,7 +321,11 @@ fn run(cmd: Command) -> Result<(), String> {
             println!("verifying key (users trust packs signed with it):");
             println!("  {pubkey}");
         }
-        Command::Build { staging, signer, out } => {
+        Command::Build {
+            staging,
+            signer,
+            out,
+        } => {
             let payload = build_payload(Path::new(&staging)).map_err(err)?;
             let manifest = read_any_manifest(&payload).map_err(err)?;
             match signer {
@@ -290,12 +349,17 @@ fn run(cmd: Command) -> Result<(), String> {
             );
         }
         #[cfg(feature = "yubikey")]
-        Command::YubikeyInit { serial, overwrite_existing_key } => {
-            yubikey::init(serial.as_deref(), overwrite_existing_key)?
-        }
+        Command::YubikeyInit {
+            serial,
+            overwrite_existing_key,
+        } => yubikey::init(serial.as_deref(), overwrite_existing_key)?,
         #[cfg(not(feature = "yubikey"))]
         Command::YubikeyInit { .. } => return Err(NO_YUBIKEY.into()),
-        Command::Inspect { file, trust, allow_untrusted } => {
+        Command::Inspect {
+            file,
+            trust,
+            allow_untrusted,
+        } => {
             let bundle = read_bundle(Path::new(&file)).map_err(err)?;
             match verify_bundle(&bundle, &trust) {
                 Ok(_) => println!("signature: VERIFIED (trusted publisher)"),
@@ -307,7 +371,10 @@ fn run(cmd: Command) -> Result<(), String> {
             let manifest = read_any_manifest(&bundle.payload).map_err(err)?;
             print!("{}", describe::describe(&manifest));
         }
-        Command::Check { dir, allow_unchecked } => {
+        Command::Check {
+            dir,
+            allow_unchecked,
+        } => {
             let steps = aivyx_pack::check::check_dir(
                 Path::new(&dir),
                 &aivyx_pack::check::CheckOptions { allow_unchecked },
@@ -317,7 +384,14 @@ fn run(cmd: Command) -> Result<(), String> {
                 return Err("the pack has problems (see above)".into());
             }
         }
-        Command::New { dir, name, products, publisher, requires, optional } => {
+        Command::New {
+            dir,
+            name,
+            products,
+            publisher,
+            requires,
+            optional,
+        } => {
             use std::io::IsTerminal;
             let ask = |question: &str, default: &str| -> String {
                 if !std::io::stdin().is_terminal() {
@@ -327,10 +401,18 @@ fn run(cmd: Command) -> Result<(), String> {
                 let mut line = String::new();
                 let _ = std::io::stdin().read_line(&mut line);
                 let line = line.trim();
-                if line.is_empty() { default.to_string() } else { line.to_string() }
+                if line.is_empty() {
+                    default.to_string()
+                } else {
+                    line.to_string()
+                }
             };
             let split = |s: &str| -> Vec<String> {
-                s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()
+                s.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                    .collect()
             };
             let path = Path::new(&dir);
             let name = match name {
@@ -346,7 +428,8 @@ fn run(cmd: Command) -> Result<(), String> {
                         .ok_or_else(|| format!("pass --name: {dir} has no folder name"))?
                 }
             };
-            let products = products.unwrap_or_else(|| ask("products (pa, coder or pa,coder)", "pa,coder"));
+            let products =
+                products.unwrap_or_else(|| ask("products (pa, coder or pa,coder)", "pa,coder"));
             let products = split(&products)
                 .iter()
                 .map(|p| match p.as_str() {
@@ -365,14 +448,25 @@ fn run(cmd: Command) -> Result<(), String> {
             };
             aivyx_pack::scaffold::scaffold(path, &opts)?;
             println!("wrote a new pack in {dir}");
-            let steps = aivyx_pack::check::check_dir(path, &aivyx_pack::check::CheckOptions { allow_unchecked: true });
+            let steps = aivyx_pack::check::check_dir(
+                path,
+                &aivyx_pack::check::CheckOptions {
+                    allow_unchecked: true,
+                },
+            );
             print!("{}", aivyx_pack::check::render(&steps));
             println!(
                 "next: edit the persona, skills and team; `aivyx-pack check {dir}`; \
                  `aivyx-pack build {dir} --key <keyfile> --out <file>`"
             );
         }
-        Command::HubCheck { dir, trust, allow_placeholders, require_signature, site_dist } => {
+        Command::HubCheck {
+            dir,
+            trust,
+            allow_placeholders,
+            require_signature,
+            site_dist,
+        } => {
             let opts = HubCheckOptions {
                 builtin_keys: AIVYX_PUBLISHER_KEYS,
                 trust: &trust,
@@ -389,9 +483,16 @@ fn run(cmd: Command) -> Result<(), String> {
                 println!("\u{2717} {p}");
             }
             if !report.ok() {
-                return Err(format!("hub check failed: {} problem(s)", report.problems.len()));
+                return Err(format!(
+                    "hub check failed: {} problem(s)",
+                    report.problems.len()
+                ));
             }
-            let signed = if report.index_signed { ", index signed" } else { "" };
+            let signed = if report.index_signed {
+                ", index signed"
+            } else {
+                ""
+            };
             println!("\u{2713} hub ok: {} packs{signed}", report.packs);
         }
         Command::HubSign { dir, signer } => match signer {
@@ -479,14 +580,20 @@ mod yubikey {
         let pin = prompt_pin("YubiKey user PIN: ")?;
         let signer = open_signer(pin, serial)?;
         println!("touch the YubiKey to sign…");
-        let key = aivyx_pack::yubikey::sign_hub_index_on_card(
-            hub,
-            &signer.public_key(),
-            &mut |m| signer.sign(m),
-        )
-        .map_err(|e| e.to_string())?;
-        println!("signed {}/packs/index.json -> packs/index.json.sig", hub.display());
-        println!("  on YubiKey {}, key: {}", signer.card_serial(), encode_verifying_key(&key));
+        let key =
+            aivyx_pack::yubikey::sign_hub_index_on_card(hub, &signer.public_key(), &mut |m| {
+                signer.sign(m)
+            })
+            .map_err(|e| e.to_string())?;
+        println!(
+            "signed {}/packs/index.json -> packs/index.json.sig",
+            hub.display()
+        );
+        println!(
+            "  on YubiKey {}, key: {}",
+            signer.card_serial(),
+            encode_verifying_key(&key)
+        );
         Ok(())
     }
 

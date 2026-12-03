@@ -61,8 +61,22 @@ fn keygen_build_inspect_round_trip() {
     let out = bin().args(["keygen", s(&key)]).output().unwrap();
     assert!(out.status.success());
     let stdout = String::from_utf8(out.stdout).unwrap();
-    let pubkey = stdout.lines().find(|l| l.starts_with("  ")).unwrap().trim().to_string();
-    assert_eq!(bin().args(["keygen", s(&key)]).output().unwrap().status.code(), Some(1), "no overwrite");
+    let pubkey = stdout
+        .lines()
+        .find(|l| l.starts_with("  "))
+        .unwrap()
+        .trim()
+        .to_string();
+    assert_eq!(
+        bin()
+            .args(["keygen", s(&key)])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(1),
+        "no overwrite"
+    );
 
     let staging = write_config_pack(&dir);
     let pack = dir.join("bm.aivyxpack");
@@ -70,18 +84,32 @@ fn keygen_build_inspect_round_trip() {
         .args(["build", s(&staging), "--key", s(&key), "--out", s(&pack)])
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(String::from_utf8_lossy(&out.stdout).contains("config pack for pa, coder"));
 
-    let out = bin().args(["inspect", s(&pack), "--trust", &pubkey]).output().unwrap();
+    let out = bin()
+        .args(["inspect", s(&pack), "--trust", &pubkey])
+        .output()
+        .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success());
     assert!(text.contains("signature: VERIFIED"), "{text}");
     assert!(text.contains("requires: gmail, calendar"), "{text}");
 
     let out = bin().args(["inspect", s(&pack)]).output().unwrap();
-    assert_eq!(out.status.code(), Some(1), "untrusted without --allow-untrusted");
-    let out = bin().args(["inspect", s(&pack), "--allow-untrusted"]).output().unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "untrusted without --allow-untrusted"
+    );
+    let out = bin()
+        .args(["inspect", s(&pack), "--allow-untrusted"])
+        .output()
+        .unwrap();
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("signature: NOT TRUSTED"));
 }
@@ -97,13 +125,22 @@ fn unknown_command_prints_usage() {
 
 #[test]
 fn build_takes_one_signer() {
-    let both = bin().args(["build", "x", "--key", "k", "--yubikey", "--out", "o"]).output().unwrap();
+    let both = bin()
+        .args(["build", "x", "--key", "k", "--yubikey", "--out", "o"])
+        .output()
+        .unwrap();
     assert_eq!(both.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&both.stderr).contains("not both"));
     let neither = bin().args(["build", "x", "--out", "o"]).output().unwrap();
     assert_eq!(neither.status.code(), Some(2));
-    let serial = bin().args(["build", "x", "--key", "k", "--serial", "1", "--out", "o"]).output();
-    assert_eq!(serial.unwrap().status.code(), Some(2), "--serial needs --yubikey");
+    let serial = bin()
+        .args(["build", "x", "--key", "k", "--serial", "1", "--out", "o"])
+        .output();
+    assert_eq!(
+        serial.unwrap().status.code(),
+        Some(2),
+        "--serial needs --yubikey"
+    );
 }
 
 #[cfg(not(feature = "yubikey"))]
@@ -120,7 +157,10 @@ fn yubikey_commands_need_the_feature() {
     ] {
         let out = bin().args(args).output().unwrap();
         assert_eq!(out.status.code(), Some(2), "{args:?}");
-        assert!(String::from_utf8_lossy(&out.stderr).contains(no_support), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(no_support),
+            "{args:?}"
+        );
     }
 }
 
@@ -180,7 +220,11 @@ fn dash_leading_operands_are_usage_errors_and_write_nothing() {
 #[test]
 fn dot_slash_names_a_dash_file() {
     let dir = tempdir("dotslash");
-    let out = bin().args(["keygen", "./-key"]).current_dir(&dir).output().unwrap();
+    let out = bin()
+        .args(["keygen", "./-key"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
     assert!(out.status.success());
     assert!(dir.join("-key").is_file());
 }
@@ -193,7 +237,11 @@ fn coder_pack(dir: &Path) {
         "format = 2\nname = \"demo\"\nversion = \"0.1.0\"\npublisher = \"Aivyx\"\nproducts = [\"coder\"]\n\n[coder]\nmin_version = \"1.0.0\"\nagents_file = \"coder/AGENTS.md\"\nskills = \"coder/skills\"\n",
     )
     .unwrap();
-    std::fs::write(dir.join("coder/AGENTS.md"), "Load `tidy` with `load_skill`.\n").unwrap();
+    std::fs::write(
+        dir.join("coder/AGENTS.md"),
+        "Load `tidy` with `load_skill`.\n",
+    )
+    .unwrap();
     std::fs::write(
         dir.join("coder/skills/tidy/SKILL.md"),
         "---\nname: tidy\ndescription: d\n---\n\n**When:** asked.\n\n**Steps:**\n1. Tidy.\n\n**Never:** push.\n",
@@ -225,11 +273,22 @@ fn check_passes_a_good_pack_and_notes_an_old_product() {
     let dir = tempdir("check-ok");
     coder_pack(&dir.join("pack"));
     let fake = fake_product(&dir, "1.0.0", true, true);
-    let out = bin().args(["check"]).arg(dir.join("pack")).env("AIVYX_CODER", &fake).output().unwrap();
+    let out = bin()
+        .args(["check"])
+        .arg(dir.join("pack"))
+        .env("AIVYX_CODER", &fake)
+        .output()
+        .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{text}");
-    assert!(text.contains("checked without tool lints (aivyx-coder < 1.1.0)"), "{text}");
-    assert!(text.contains("aivyx-coder reads the built bundle"), "{text}");
+    assert!(
+        text.contains("checked without tool lints (aivyx-coder < 1.1.0)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("aivyx-coder reads the built bundle"),
+        "{text}"
+    );
     assert!(text.contains("The pack passes."), "{text}");
 }
 
@@ -238,7 +297,12 @@ fn check_fails_when_the_product_check_fails() {
     let dir = tempdir("check-product-fails");
     coder_pack(&dir.join("pack"));
     let fake = fake_product(&dir, "1.1.0", false, true);
-    let out = bin().args(["check"]).arg(dir.join("pack")).env("AIVYX_CODER", &fake).output().unwrap();
+    let out = bin()
+        .args(["check"])
+        .arg(dir.join("pack"))
+        .env("AIVYX_CODER", &fake)
+        .output()
+        .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("aivyx-coder pack check found problems"));
 }
@@ -248,7 +312,13 @@ fn check_without_the_product_fails_unless_allowed() {
     let dir = tempdir("check-missing");
     coder_pack(&dir.join("pack"));
     let missing = dir.join("no-such-binary");
-    let out = bin().args(["check"]).arg(dir.join("pack")).env("AIVYX_CODER", &missing).env("PATH", "").output().unwrap();
+    let out = bin()
+        .args(["check"])
+        .arg(dir.join("pack"))
+        .env("AIVYX_CODER", &missing)
+        .env("PATH", "")
+        .output()
+        .unwrap();
     // AIVYX_CODER names a path that doesn't exist: running it fails, once,
     // with the real reason.
     assert!(!out.status.success());
@@ -265,7 +335,10 @@ fn check_without_the_product_fails_unless_allowed() {
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{text}");
-    assert!(text.contains("coder part not checked: aivyx-coder not found"), "{text}");
+    assert!(
+        text.contains("coder part not checked: aivyx-coder not found"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -273,9 +346,18 @@ fn check_reports_a_broken_promise() {
     let dir = tempdir("check-promise");
     let pack = dir.join("pack");
     coder_pack(&pack);
-    std::fs::write(pack.join("checks.toml"), "[coder]\nskills = [\"tidy\", \"gone\"]\n").unwrap();
+    std::fs::write(
+        pack.join("checks.toml"),
+        "[coder]\nskills = [\"tidy\", \"gone\"]\n",
+    )
+    .unwrap();
     let fake = fake_product(&dir, "1.1.0", true, true);
-    let out = bin().args(["check"]).arg(&pack).env("AIVYX_CODER", &fake).output().unwrap();
+    let out = bin()
+        .args(["check"])
+        .arg(&pack)
+        .env("AIVYX_CODER", &fake)
+        .output()
+        .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("coder skills: missing [\"gone\"]"));
 }
@@ -292,7 +374,10 @@ fn a_built_bundle_never_holds_checks_toml() {
         .unwrap()
         .map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned())
         .collect();
-    assert!(!names.iter().any(|n| n.contains("checks.toml")), "{names:?}");
+    assert!(
+        !names.iter().any(|n| n.contains("checks.toml")),
+        "{names:?}"
+    );
     assert!(names.iter().any(|n| n == "manifest.toml"), "{names:?}");
 }
 
@@ -309,7 +394,10 @@ fn check_fails_when_the_product_cant_read_the_built_bundle() {
         .unwrap();
     assert!(!out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("aivyx-coder can't read the built bundle"), "{text}");
+    assert!(
+        text.contains("aivyx-coder can't read the built bundle"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -353,7 +441,12 @@ fn new_writes_a_pack_that_checks() {
     let manifest = std::fs::read_to_string(pack.join("manifest.toml")).unwrap();
     assert!(manifest.contains("name = \"my-pack\""), "{manifest}");
     assert!(manifest.contains("min_version = \"1.0.0\""), "{manifest}");
-    let again = bin().args(["new"]).arg(&pack).args(["--products", "coder"]).output().unwrap();
+    let again = bin()
+        .args(["new"])
+        .arg(&pack)
+        .args(["--products", "coder"])
+        .output()
+        .unwrap();
     assert!(!again.status.success(), "a non-empty folder is refused");
 }
 
@@ -370,7 +463,11 @@ fn new_dot_takes_the_name_from_the_current_folder() {
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text} {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{text} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let manifest = std::fs::read_to_string(pack.join("manifest.toml")).unwrap();
     assert!(manifest.contains("name = \"dotted-pack\""), "{manifest}");
 }

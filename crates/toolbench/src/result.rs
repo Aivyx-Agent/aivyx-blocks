@@ -213,8 +213,8 @@ mod tests {
 
     #[test]
     fn a_legacy_file_reads_with_every_line_tagged_by_its_stem() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("results/2026-10-18/llama-native.jsonl");
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("results/2026-10-18/llama-native.jsonl");
         let lines = read_inputs(&[path]).unwrap();
         let replies: Vec<_> = lines
             .iter()

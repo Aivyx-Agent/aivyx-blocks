@@ -312,10 +312,10 @@ impl HubEntry {
                 if !self.targets.is_empty() {
                     bad("a format 2 pack has no targets".into());
                 }
-                if let Some(file) = self.file.as_deref().filter(|f| real(f)) {
-                    if let Some(msg) = file_problem(file, &self.expected_file(None)) {
-                        bad(msg);
-                    }
+                if let Some(file) = self.file.as_deref().filter(|f| real(f))
+                    && let Some(msg) = file_problem(file, &self.expected_file(None))
+                {
+                    bad(msg);
                 }
                 let sha = self
                     .sha256

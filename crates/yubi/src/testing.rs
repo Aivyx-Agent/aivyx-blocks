@@ -305,8 +305,9 @@ const PSO_DECIPHER: (u8, u8) = (0x80, 0x86);
 /// Algorithm id for ECDH (`ocard/data/algo_attrs.rs`); Cv25519 follows as an OID.
 const ALGO_ID_ECDH: u8 = 0x12;
 /// Cv25519 ECDH attribute bytes, as `set_algorithm(Decryption, Curve25519)` writes them.
-const ALGO_ATTRS_CV25519: [u8; 11] =
-    [0x12, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x97, 0x55, 0x01, 0x05, 0x01];
+const ALGO_ATTRS_CV25519: [u8; 11] = [
+    0x12, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x97, 0x55, 0x01, 0x05, 0x01,
+];
 
 /// A fabricated Ed25519 signature (64 bytes, the real signature length),
 /// returned by a successful `PSO: COMPUTE DIGITAL SIGNATURE`.
@@ -731,7 +732,8 @@ impl FakeCard {
     /// hardcoding the default PIN bytes at every call site.
     pub fn is_default_pins(&self) -> bool {
         let inner = self.inner.lock().unwrap();
-        inner.pw1.current == FACTORY_DEFAULT_USER_PIN && inner.pw3.current == FACTORY_DEFAULT_ADMIN_PIN
+        inner.pw1.current == FACTORY_DEFAULT_USER_PIN
+            && inner.pw3.current == FACTORY_DEFAULT_ADMIN_PIN
     }
 
     /// Fake-only accessor: has a signing key been generated on this fake
@@ -865,7 +867,12 @@ impl FakeCard {
         self.inner.lock().unwrap().dec_secret.is_some()
     }
     pub fn decryption_public(&self) -> Option<[u8; 32]> {
-        self.inner.lock().unwrap().dec_secret.as_ref().map(x25519_public)
+        self.inner
+            .lock()
+            .unwrap()
+            .dec_secret
+            .as_ref()
+            .map(x25519_public)
     }
     pub fn last_deciphered(&self) -> Vec<u8> {
         self.inner.lock().unwrap().last_deciphered.clone()
@@ -993,7 +1000,10 @@ impl CardTransaction for FakeCardTransaction {
                             }
                             let secret: [u8; 32] = rand_secret();
                             card.dec_secret = Some(secret);
-                            Ok(ok(tlv(&[0x7f, 0x49], &tlv(&[0x86], &x25519_public(&secret)))))
+                            Ok(ok(tlv(
+                                &[0x7f, 0x49],
+                                &tlv(&[0x86], &x25519_public(&secret)),
+                            )))
                         }
                         0x81 => match (&card.dec_secret, card.dec_rsa) {
                             (Some(s), _) => {
@@ -1128,7 +1138,9 @@ impl CardTransaction for FakeCardTransaction {
                     return Ok(vec![0x69, 0x82]); // SecurityStatusNotSatisfied
                 }
                 if card.touch_timeout {
-                    return Err(SmartcardError::Error("Transmit failed: Timeout".to_string()));
+                    return Err(SmartcardError::Error(
+                        "Transmit failed: Timeout".to_string(),
+                    ));
                 }
                 let lc = cmd.get(4).copied().unwrap_or(0) as usize;
                 let data = cmd.get(5..5 + lc).unwrap_or(&[]).to_vec();
@@ -1388,16 +1400,26 @@ mod tests {
         let mut card = Card::new(fake).unwrap();
         let mut tx = card.transaction().unwrap();
         let card_pub = probe.decryption_public().unwrap();
-        assert_eq!(card_pub, *PublicKey::from(&StaticSecret::from(secret)).as_bytes());
+        assert_eq!(
+            card_pub,
+            *PublicKey::from(&StaticSecret::from(secret)).as_bytes()
+        );
 
         let eph = StaticSecret::from([9u8; 32]);
         let eph_pub = PublicKey::from(&eph);
         tx.verify_user_pin(SecretString::from("123456")).unwrap();
         let shared = tx
             .card()
-            .decipher(openpgp_card::ocard::crypto::Cryptogram::ECDH(eph_pub.as_bytes()))
+            .decipher(openpgp_card::ocard::crypto::Cryptogram::ECDH(
+                eph_pub.as_bytes(),
+            ))
             .unwrap();
-        assert_eq!(shared, eph.diffie_hellman(&PublicKey::from(card_pub)).as_bytes().to_vec());
+        assert_eq!(
+            shared,
+            eph.diffie_hellman(&PublicKey::from(card_pub))
+                .as_bytes()
+                .to_vec()
+        );
         assert!(probe.last_deciphered().ends_with(eph_pub.as_bytes()));
     }
 

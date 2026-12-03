@@ -559,7 +559,13 @@ impl YubiKeySigner {
         message: &[u8],
     ) -> Result<[u8; 64], YubiError> {
         let card = discovery::discover_card_from(backends)?;
-        Self::sign_with_open_card(card, expected_serial, expected_public_key, user_pin, message)
+        Self::sign_with_open_card(
+            card,
+            expected_serial,
+            expected_public_key,
+            user_pin,
+            message,
+        )
     }
 }
 
@@ -574,7 +580,13 @@ impl YubiKeySigner {
 /// that label is correct, not just defensive.
 fn is_pin_rejection(err: &YubiError) -> bool {
     matches!(err, YubiError::PinIncorrect)
-        || matches!(err, YubiError::PinBlocked { pin_kind: "User", .. })
+        || matches!(
+            err,
+            YubiError::PinBlocked {
+                pin_kind: "User",
+                ..
+            }
+        )
 }
 
 /// Confirm the Signature slot's *live* touch policy is `Fixed` (physical
@@ -1033,8 +1045,9 @@ mod tests {
         // the card on first use; refuse it here instead.
         let fake = provisioned_fake();
 
-        let err = YubiKeySigner::discover_and_construct(backends_for(&fake), SecretString::from(""))
-            .expect_err("an empty PIN must be rejected at construction");
+        let err =
+            YubiKeySigner::discover_and_construct(backends_for(&fake), SecretString::from(""))
+                .expect_err("an empty PIN must be rejected at construction");
 
         assert!(matches!(err, YubiError::EmptyPin));
     }
@@ -1052,7 +1065,11 @@ mod tests {
         let wrong_pin = SecretString::from("999999");
         let signer = YubiKeySigner::discover_and_construct(backends_for(&fake), wrong_pin)
             .expect("construction never verifies the PIN against the card, so this succeeds");
-        assert_eq!(fake.user_pin_retries_left(), 3, "construction must spend no retry at all");
+        assert_eq!(
+            fake.user_pin_retries_left(),
+            3,
+            "construction must spend no retry at all"
+        );
 
         for attempt in 1..=3 {
             let err = signer

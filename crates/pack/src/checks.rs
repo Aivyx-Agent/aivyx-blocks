@@ -630,10 +630,10 @@ fn pa_rules(v: &PaView, c: Option<&PaChecks>, default_sections: &[String], p: &m
                 for m in team.members.iter().filter(|m| m.name != team.lead) {
                     let mut used: BTreeSet<&str> = PA_TEAM_TOOLS.iter().copied().collect();
                     for (skill, sc) in &c.skill {
-                        if sc.runs_on.iter().any(|w| w == &m.name) {
-                            if let Some(text) = v.skills.get(skill) {
-                                used.extend(named(text));
-                            }
+                        if sc.runs_on.iter().any(|w| w == &m.name)
+                            && let Some(text) = v.skills.get(skill)
+                        {
+                            used.extend(named(text));
                         }
                     }
                     let extra: Vec<&str> = m

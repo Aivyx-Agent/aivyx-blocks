@@ -110,13 +110,21 @@ pub fn check_coder_settings(text: &str) -> Result<CoderSettings, PackError> {
         return Err(bad("settings: empty command"));
     }
     let ctl = |c: &String| c.chars().any(char::is_control);
-    if v.command.iter().any(ctl) || v.scoped_command.iter().any(ctl) || v.final_checks.iter().any(ctl) {
+    if v.command.iter().any(ctl)
+        || v.scoped_command.iter().any(ctl)
+        || v.final_checks.iter().any(ctl)
+    {
         return Err(bad("settings: command contains a control character"));
     }
     // Coder runs these without a shell (split at whitespace), so shell syntax
     // can never work; refuse it now. `{touched_paths}` is the one placeholder.
     const SHELL: &str = "&|;<>$`'\"(){}*?[]~#\\";
-    for c in v.command.iter().chain(&v.scoped_command).chain(&v.final_checks) {
+    for c in v
+        .command
+        .iter()
+        .chain(&v.scoped_command)
+        .chain(&v.final_checks)
+    {
         for word in c.split_whitespace().filter(|w| *w != "{touched_paths}") {
             if let Some(ch) = word.chars().find(|ch| SHELL.contains(*ch)) {
                 return Err(bad(format!(
@@ -183,14 +191,20 @@ fn check_secrets(part: &str, names: &[String], min_version: &str) -> Result<(), 
             ));
         }
     }
-    if problems.is_empty() { Ok(()) } else { Err(bad(problems.join("; "))) }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(bad(problems.join("; ")))
+    }
 }
 
 fn check_path(field: &str, path: &str, part: Product) -> Result<(), PackError> {
     let p = Path::new(path);
     // A file or folder *inside* the part's folder: at least two components.
     let inside = p.components().count() >= 2
-        && p.components().next().is_some_and(|c| c.as_os_str() == part.as_str());
+        && p.components()
+            .next()
+            .is_some_and(|c| c.as_os_str() == part.as_str());
     if !safe_relative(p) || !inside {
         return Err(bad(format!(
             "{field} {path:?} must be a relative path inside {}/",
@@ -216,7 +230,10 @@ impl ConfigPackManifest {
                 return Err(bad(format!("products lists {:?} twice", p.as_str())));
             }
         }
-        for (product, present) in [(Product::Pa, m.pa.is_some()), (Product::Coder, m.coder.is_some())] {
+        for (product, present) in [
+            (Product::Pa, m.pa.is_some()),
+            (Product::Coder, m.coder.is_some()),
+        ] {
             let listed = m.products.contains(&product);
             if listed != present {
                 let name = product.as_str();
@@ -263,7 +280,12 @@ impl ConfigPackManifest {
             }
         }
         if let Some(coder) = &self.coder {
-            out.push(("coder.agents_file", coder.agents_file.as_str(), Product::Coder, false));
+            out.push((
+                "coder.agents_file",
+                coder.agents_file.as_str(),
+                Product::Coder,
+                false,
+            ));
             for (field, p, dir) in [
                 ("coder.skills", &coder.skills, true),
                 ("coder.roster", &coder.roster, false),
@@ -327,13 +349,22 @@ skills = "coder/skills"
         let only_pa = BM.replace(r#"products = ["pa", "coder"]"#, r#"products = ["pa"]"#);
         let err = ConfigPackManifest::parse(&only_pa).unwrap_err().to_string();
         assert!(err.contains("coder"), "{err}");
-        let twice = BM.replace(r#"products = ["pa", "coder"]"#, r#"products = ["pa", "pa", "coder"]"#);
+        let twice = BM.replace(
+            r#"products = ["pa", "coder"]"#,
+            r#"products = ["pa", "pa", "coder"]"#,
+        );
         assert!(ConfigPackManifest::parse(&twice).is_err());
     }
 
     #[test]
     fn paths_stay_inside_their_part() {
-        for bad in ["../evil.toml", "/etc/passwd", "coder/AGENTS.md", "pa/../coder/x", "pa"] {
+        for bad in [
+            "../evil.toml",
+            "/etc/passwd",
+            "coder/AGENTS.md",
+            "pa/../coder/x",
+            "pa",
+        ] {
             let text = BM.replace(
                 r#"template = "pa/aivyx-pa.toml""#,
                 &format!("template = {bad:?}"),
@@ -343,18 +374,24 @@ skills = "coder/skills"
     }
 
     fn with_secrets(names: &str, pa_min: &str) -> String {
-        BM.replace(r#"min_version = "0.18.0""#, &format!("min_version = {pa_min:?}"))
-            .replace(
-                r#"optional = ["notion"]"#,
-                &format!("optional = [\"notion\"]\nrequires_secrets = {names}"),
-            )
+        BM.replace(
+            r#"min_version = "0.18.0""#,
+            &format!("min_version = {pa_min:?}"),
+        )
+        .replace(
+            r#"optional = ["notion"]"#,
+            &format!("optional = [\"notion\"]\nrequires_secrets = {names}"),
+        )
     }
 
     #[test]
     fn requires_secrets_parses_and_defaults_to_empty() {
         let m = ConfigPackManifest::parse(&with_secrets(r#"["registry-token", "a.b_c"]"#, "2.2.0"))
             .unwrap();
-        assert_eq!(m.pa.as_ref().unwrap().requires_secrets, vec!["registry-token", "a.b_c"]);
+        assert_eq!(
+            m.pa.as_ref().unwrap().requires_secrets,
+            vec!["registry-token", "a.b_c"]
+        );
         // An existing manifest without the field parses unchanged.
         let old = ConfigPackManifest::parse(BM).unwrap();
         assert!(old.pa.as_ref().unwrap().requires_secrets.is_empty());
@@ -392,10 +429,17 @@ skills = "coder/skills"
             "skills = \"coder/skills\"\nrequires_secrets = [\"x-token\"]",
         );
         let err = ConfigPackManifest::parse(&t).unwrap_err().to_string();
-        assert!(err.contains("coder.requires_secrets needs min_version 2.2.0"), "{err}");
+        assert!(
+            err.contains("coder.requires_secrets needs min_version 2.2.0"),
+            "{err}"
+        );
         let ok = t.replace(r#"min_version = "0.5.0""#, r#"min_version = "2.2.0""#);
         assert_eq!(
-            ConfigPackManifest::parse(&ok).unwrap().coder.unwrap().requires_secrets,
+            ConfigPackManifest::parse(&ok)
+                .unwrap()
+                .coder
+                .unwrap()
+                .requires_secrets,
             vec!["x-token"]
         );
     }
@@ -405,7 +449,10 @@ skills = "coder/skills"
         let err = ConfigPackManifest::parse(&with_secrets(r#"["Bad", "ok", "-x"]"#, "2.2.0"))
             .unwrap_err()
             .to_string();
-        assert!(err.contains("`Bad` is not a valid secret name (a-z, 0-9, `.`, `_`, `-`; up to 64)"), "{err}");
+        assert!(
+            err.contains("`Bad` is not a valid secret name (a-z, 0-9, `.`, `_`, `-`; up to 64)"),
+            "{err}"
+        );
         assert!(err.contains("`-x` is not a valid secret name"), "{err}");
         assert!(!err.contains("`ok`"), "{err}");
     }
@@ -434,7 +481,10 @@ skills = "coder/skills"
 
     #[test]
     fn unknown_keys_and_bad_names_are_refused() {
-        let extra = BM.replace("publisher = \"Aivyx\"", "publisher = \"Aivyx\"\ntarget = \"x\"");
+        let extra = BM.replace(
+            "publisher = \"Aivyx\"",
+            "publisher = \"Aivyx\"\ntarget = \"x\"",
+        );
         assert!(ConfigPackManifest::parse(&extra).is_err());
         let name = BM.replace("business-manager", "../bm");
         assert!(ConfigPackManifest::parse(&name).is_err());
@@ -449,7 +499,10 @@ skills = "coder/skills"
                 "agents_file = \"coder/AGENTS.md\"\nsettings = \"coder/settings.toml\"",
             );
         let err = ConfigPackManifest::parse(&text).unwrap_err().to_string();
-        assert!(err.contains("coder.settings needs coder.min_version 1.0.0 or later"), "{err}");
+        assert!(
+            err.contains("coder.settings needs coder.min_version 1.0.0 or later"),
+            "{err}"
+        );
         let ok = text.replace("0.9.0", "1.0.0");
         assert!(ConfigPackManifest::parse(&ok).is_ok());
     }
@@ -467,7 +520,8 @@ skills = "coder/skills"
 
     #[test]
     fn settings_file_allows_only_verification_commands() {
-        let ok = "[verification]\ncommand = \"cargo test\"\nfinal_checks = [\"cargo fmt --check\"]\n";
+        let ok =
+            "[verification]\ncommand = \"cargo test\"\nfinal_checks = [\"cargo fmt --check\"]\n";
         let s = check_coder_settings(ok).unwrap();
         assert_eq!(s.verification.command.as_deref(), Some("cargo test"));
         for bad in [
@@ -490,7 +544,10 @@ skills = "coder/skills"
                 format!("[verification]\nfinal_checks = [\"ok\", \"a{ch}b\"]\n"),
             ] {
                 let err = check_coder_settings(&bad).unwrap_err().to_string();
-                assert!(err.contains("command contains a control character"), "{bad:?}: {err}");
+                assert!(
+                    err.contains("command contains a control character"),
+                    "{bad:?}: {err}"
+                );
             }
         }
     }
@@ -509,8 +566,16 @@ skills = "coder/skills"
     #[test]
     fn settings_commands_refuse_shell_syntax() {
         for bad in [
-            "cargo build && cargo test", "a | b", "x; y", "echo \\\"hi\\\"", "echo 'hi'",
-            "echo $HOME", "ls *.rs", "a > b", "echo {touched_paths}x", "a #c",
+            "cargo build && cargo test",
+            "a | b",
+            "x; y",
+            "echo \\\"hi\\\"",
+            "echo 'hi'",
+            "echo $HOME",
+            "ls *.rs",
+            "a > b",
+            "echo {touched_paths}x",
+            "a #c",
         ] {
             let t = format!("[verification]\ncommand = \"{bad}\"\n");
             let err = check_coder_settings(&t).unwrap_err().to_string();
@@ -521,10 +586,14 @@ skills = "coder/skills"
             assert!(check_coder_settings(&t).is_err(), "{bad}");
         }
         for ok in [
-            "cargo test", "cargo clippy --all-targets -- -D warnings", "cargo fmt --check",
+            "cargo test",
+            "cargo clippy --all-targets -- -D warnings",
+            "cargo fmt --check",
             "rustfmt --check {touched_paths}",
         ] {
-            let t = format!("[verification]\ncommand = \"{ok}\"\nscoped_command = \"{ok}\"\nfinal_checks = [\"{ok}\"]\n");
+            let t = format!(
+                "[verification]\ncommand = \"{ok}\"\nscoped_command = \"{ok}\"\nfinal_checks = [\"{ok}\"]\n"
+            );
             check_coder_settings(&t).unwrap_or_else(|e| panic!("{ok}: {e}"));
         }
     }

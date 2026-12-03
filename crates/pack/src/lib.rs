@@ -32,8 +32,11 @@ use serde::Deserialize;
 use thiserror::Error;
 
 mod config_pack;
-pub use config_pack::{CoderPart, CoderSettings, PackVerification, check_coder_settings, ConfigPackManifest, PaPart, Product};
 pub use checks::{CHECKS_FILE, Checks, load_checks, run_checks};
+pub use config_pack::{
+    CoderPart, CoderSettings, ConfigPackManifest, PaPart, PackVerification, Product,
+    check_coder_settings,
+};
 pub mod check;
 pub mod checks;
 pub mod describe;
@@ -110,9 +113,7 @@ pub enum PackError {
     MissingManifest,
     #[error("manifest is invalid: {0}")]
     BadManifest(String),
-    #[error(
-        "unsafe archive entry {0:?} (absolute path, `..`, or symlink) — refusing"
-    )]
+    #[error("unsafe archive entry {0:?} (absolute path, `..`, or symlink) — refusing")]
     UnsafeEntry(String),
     #[error(
         "pack targets {pack} but this host is {host} — install the \
@@ -186,10 +187,15 @@ impl PackManifest {
         // Both are `x.y.z`, as documented; `version` is also an install
         // directory component, so nothing else may get through (a
         // `../../../.local` version unpacked a pack's bin/ onto PATH).
-        let versions = [("version", &m.version), ("min_daemon_version", &m.min_daemon_version)];
+        let versions = [
+            ("version", &m.version),
+            ("min_daemon_version", &m.min_daemon_version),
+        ];
         for (field, value) in versions {
             if !is_plain_version(value) {
-                return Err(PackError::BadManifest(format!("{field} {value:?} must be x.y.z")));
+                return Err(PackError::BadManifest(format!(
+                    "{field} {value:?} must be x.y.z"
+                )));
             }
         }
         Ok(m)
@@ -244,8 +250,8 @@ impl Manifest {
                 // Format 1 predates the key; drop an explicit `format = 1`
                 // so its strict parser sees the shape it always has.
                 value.remove("format");
-                let text = toml::to_string(&value)
-                    .map_err(|e| PackError::BadManifest(e.to_string()))?;
+                let text =
+                    toml::to_string(&value).map_err(|e| PackError::BadManifest(e.to_string()))?;
                 PackManifest::parse(&text).map(Manifest::Binary)
             }
             2 => ConfigPackManifest::parse(text).map(Manifest::Config),
@@ -285,7 +291,7 @@ pub fn daemon_version_ok(required: &str, current: &str) -> Result<(), PackError>
         _ => {
             return Err(PackError::BadManifest(format!(
                 "unparseable version pair ({required:?}, {current:?})"
-            )))
+            )));
         }
     };
     if r <= c {
@@ -318,9 +324,9 @@ pub fn keygen_to_file(path: &Path) -> Result<String, PackError> {
 /// Load a signing key written by [`keygen_to_file`].
 pub fn load_signing_key(path: &Path) -> Result<SigningKey, PackError> {
     let bytes = std::fs::read(path)?;
-    let arr: [u8; 32] = bytes.try_into().map_err(|_| {
-        PackError::BadEntry("keyfile", "must be exactly 32 secret bytes".into())
-    })?;
+    let arr: [u8; 32] = bytes
+        .try_into()
+        .map_err(|_| PackError::BadEntry("keyfile", "must be exactly 32 secret bytes".into()))?;
     Ok(SigningKey::from_bytes(&arr))
 }
 
@@ -346,8 +352,8 @@ pub fn build_payload(staging: &Path) -> Result<Vec<u8>, PackError> {
     // Validate the manifest up front — a bundle that can't install is
     // better refused at build time.
     let manifest_path = staging.join(MANIFEST_NAME);
-    let manifest_text = std::fs::read_to_string(&manifest_path)
-        .map_err(|_| PackError::MissingManifest)?;
+    let manifest_text =
+        std::fs::read_to_string(&manifest_path).map_err(|_| PackError::MissingManifest)?;
     // Format 1 packs `bin/` + `config/`; format 2 packs each listed
     // product's folder, after checking every file it names is there.
     let dirs: Vec<&str> = match Manifest::parse(&manifest_text)? {
@@ -355,7 +361,11 @@ pub fn build_payload(staging: &Path) -> Result<Vec<u8>, PackError> {
         Manifest::Config(m) => {
             for (field, rel, is_dir) in m.paths() {
                 let path = staging.join(rel);
-                let ok = if is_dir { path.is_dir() } else { path.is_file() };
+                let ok = if is_dir {
+                    path.is_dir()
+                } else {
+                    path.is_file()
+                };
                 if !ok {
                     return Err(PackError::BadManifest(format!(
                         "{field} names {rel:?} but the staging dir has no such {}",
@@ -398,7 +408,11 @@ pub fn build_payload(staging: &Path) -> Result<Vec<u8>, PackError> {
         #[cfg(unix)]
         let mode = {
             use std::os::unix::fs::PermissionsExt;
-            if meta.permissions().mode() & 0o111 != 0 { 0o755 } else { 0o644 }
+            if meta.permissions().mode() & 0o111 != 0 {
+                0o755
+            } else {
+                0o644
+            }
         };
         #[cfg(not(unix))]
         let mode = 0o644;
@@ -412,8 +426,7 @@ pub fn build_payload(staging: &Path) -> Result<Vec<u8>, PackError> {
 }
 
 fn collect_files(dir: &Path, push: &mut dyn FnMut(&Path)) -> Result<(), PackError> {
-    let mut entries: Vec<_> =
-        std::fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
+    let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
     entries.sort_by_key(|e| e.path());
     for entry in entries {
         let path = entry.path();
@@ -482,7 +495,11 @@ pub(crate) fn bundle_temp_path(out: &Path) -> Result<PathBuf, PackError> {
     })?;
     let mut tmp_name = std::ffi::OsString::from(".");
     tmp_name.push(name);
-    tmp_name.push(format!(".{}-{:016x}.tmp", std::process::id(), rand::random::<u64>()));
+    tmp_name.push(format!(
+        ".{}-{:016x}.tmp",
+        std::process::id(),
+        rand::random::<u64>()
+    ));
     Ok(out.with_file_name(tmp_name))
 }
 
@@ -497,7 +514,10 @@ fn place_bundle(
     signature: &Signature,
     publisher: &str,
 ) -> Result<(), PackError> {
-    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(tmp)?;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(tmp)?;
     let result = write_bundle_file(file, payload, signature, publisher)
         .and_then(|()| std::fs::rename(tmp, out).map_err(PackError::from));
     if result.is_err() {
@@ -530,11 +550,7 @@ fn write_bundle_file(
 }
 
 /// Sign a payload and write the complete `.aivyxpack` bundle.
-pub fn write_bundle(
-    payload: &[u8],
-    signing_key: &SigningKey,
-    out: &Path,
-) -> Result<(), PackError> {
+pub fn write_bundle(payload: &[u8], signing_key: &SigningKey, out: &Path) -> Result<(), PackError> {
     let mut sign = |m: &[u8]| Ok(signing_key.sign(m).to_bytes());
     write_bundle_with(payload, &signing_key.verifying_key(), &mut sign, out)
 }
@@ -611,15 +627,16 @@ fn read_bundle_from(reader: impl Read) -> Result<ReadBundle, PackError> {
                 signature = Some(arr);
             }
             PUBLISHER_NAME => {
-                publisher = Some(String::from_utf8(bytes).map_err(|_| {
-                    PackError::BadEntry(PUBLISHER_NAME, "not UTF-8".into())
-                })?)
+                publisher = Some(
+                    String::from_utf8(bytes)
+                        .map_err(|_| PackError::BadEntry(PUBLISHER_NAME, "not UTF-8".into()))?,
+                )
             }
             other => {
                 return Err(PackError::BadEntry(
                     "bundle",
                     format!("unexpected entry {other:?}"),
-                ))
+                ));
             }
         }
     }
@@ -652,9 +669,8 @@ pub(crate) fn verify_bundle_against<'a>(
     bundle: &ReadBundle,
     trusted: impl IntoIterator<Item = &'a str>,
 ) -> Result<VerifyingKey, PackError> {
-    let hint = decode_verifying_key(&bundle.publisher_hint).ok_or_else(|| {
-        PackError::BadEntry(PUBLISHER_NAME, "not a valid Ed25519 key".into())
-    })?;
+    let hint = decode_verifying_key(&bundle.publisher_hint)
+        .ok_or_else(|| PackError::BadEntry(PUBLISHER_NAME, "not a valid Ed25519 key".into()))?;
     let trusted = trusted
         .into_iter()
         .filter_map(decode_verifying_key)
@@ -688,13 +704,18 @@ pub fn read_any_manifest(payload: &[u8]) -> Result<Manifest, PackError> {
         .saturating_mul(MAX_DECOMPRESSION_RATIO)
         .max(MIN_DECOMPRESSED_BYTES);
     let gz = flate2::read::GzDecoder::new(payload);
-    let capped = RatioCappedReader { inner: gz, remaining: max_decompressed };
+    let capped = RatioCappedReader {
+        inner: gz,
+        remaining: max_decompressed,
+    };
     let mut archive = tar::Archive::new(capped);
     for entry in archive.entries()? {
         let mut entry = entry?;
         if entry.path()?.to_string_lossy() == MANIFEST_NAME {
             let mut text = String::new();
-            (&mut entry).take(MAX_MANIFEST_BYTES + 1).read_to_string(&mut text)?;
+            (&mut entry)
+                .take(MAX_MANIFEST_BYTES + 1)
+                .read_to_string(&mut text)?;
             if text.len() as u64 > MAX_MANIFEST_BYTES {
                 return Err(PackError::BadManifest(format!(
                     "{MANIFEST_NAME} is larger than the {MAX_MANIFEST_BYTES}-byte limit"
@@ -773,9 +794,12 @@ pub fn unpack_payload(payload: &[u8], dest: &Path) -> Result<(), PackError> {
         {
             use std::os::unix::fs::PermissionsExt;
             if let Ok(mode) = entry.header().mode() {
-                let _ = out.set_permissions(std::fs::Permissions::from_mode(
-                    if mode & 0o111 != 0 { 0o755 } else { 0o644 },
-                ));
+                let _ =
+                    out.set_permissions(std::fs::Permissions::from_mode(if mode & 0o111 != 0 {
+                        0o755
+                    } else {
+                        0o644
+                    }));
             }
         }
         out.flush()?;
@@ -819,19 +843,28 @@ mod tests {
     }
 
     fn signed(key: &SigningKey, payload: &[u8]) -> (Signature, String) {
-        (key.sign(payload), encode_verifying_key(&key.verifying_key()))
+        (
+            key.sign(payload),
+            encode_verifying_key(&key.verifying_key()),
+        )
     }
 
     #[test]
     fn temp_names_are_unique_and_beside_out() {
         let out = Path::new("/some/dir/x.aivyxpack");
-        let (a, b) = (bundle_temp_path(out).unwrap(), bundle_temp_path(out).unwrap());
+        let (a, b) = (
+            bundle_temp_path(out).unwrap(),
+            bundle_temp_path(out).unwrap(),
+        );
         assert_ne!(a, b);
         for t in [&a, &b] {
             assert_eq!(t.parent(), out.parent());
             let name = t.file_name().unwrap().to_str().unwrap();
             let prefix = format!(".x.aivyxpack.{}-", std::process::id());
-            assert!(name.starts_with(&prefix) && name.ends_with(".tmp"), "{name}");
+            assert!(
+                name.starts_with(&prefix) && name.ends_with(".tmp"),
+                "{name}"
+            );
         }
         assert!(bundle_temp_path(Path::new("/")).is_err());
     }
@@ -841,10 +874,15 @@ mod tests {
         let key = keypair();
         let dir = tmpdir("with-only-bundle");
         write_bundle(b"payload", &key, &dir.join("x.aivyxpack")).unwrap();
-        let names: Vec<_> =
-            std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
         assert_eq!(names, ["x.aivyxpack"]);
-        assert_eq!(read_bundle(&dir.join("x.aivyxpack")).unwrap().payload, b"payload");
+        assert_eq!(
+            read_bundle(&dir.join("x.aivyxpack")).unwrap().payload,
+            b"payload"
+        );
     }
 
     #[test]
@@ -861,7 +899,11 @@ mod tests {
         let (sig, publisher) = signed(&key, b"new payload");
         let err = place_bundle(&tmp, &out, b"new payload", &sig, &publisher);
         assert!(matches!(err, Err(PackError::Io(_))), "{err:?}");
-        assert_eq!(std::fs::read(&out).unwrap(), before, "the old bundle is untouched");
+        assert_eq!(
+            std::fs::read(&out).unwrap(),
+            before,
+            "the old bundle is untouched"
+        );
         assert!(tmp.is_dir(), "what was there is not removed");
     }
 
@@ -894,7 +936,12 @@ mod tests {
         let out = dir.join("x.aivyxpack");
         assert!(place_bundle(&tmp, &out, b"payload", &sig, &publisher).is_err());
         assert_eq!(std::fs::read(&victim).unwrap(), b"keep me");
-        assert!(std::fs::symlink_metadata(&tmp).unwrap().file_type().is_symlink());
+        assert!(
+            std::fs::symlink_metadata(&tmp)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
         assert!(!out.exists());
     }
 
@@ -1003,7 +1050,10 @@ bin = "aivyx-kitchen-toolkit"
     #[test]
     fn manifest_dispatches_on_format() {
         assert!(matches!(Manifest::parse(BM).unwrap(), Manifest::Config(_)));
-        assert!(matches!(Manifest::parse(MANIFEST).unwrap(), Manifest::Binary(_)));
+        assert!(matches!(
+            Manifest::parse(MANIFEST).unwrap(),
+            Manifest::Binary(_)
+        ));
         let explicit_one = format!("format = 1\n{MANIFEST}");
         let Manifest::Binary(m) = Manifest::parse(&explicit_one).unwrap() else {
             panic!("format 1 is a tool pack")
@@ -1037,7 +1087,10 @@ bin = "aivyx-kitchen-toolkit"
         unpack_payload(&bundle.payload, &dest).unwrap();
         assert!(dest.join("pa/skills/x/SKILL.md").is_file());
         assert!(dest.join("coder/AGENTS.md").is_file());
-        assert!(!dest.join("README.md").exists(), "only product folders are packed");
+        assert!(
+            !dest.join("README.md").exists(),
+            "only product folders are packed"
+        );
     }
 
     #[test]
@@ -1049,23 +1102,35 @@ bin = "aivyx-kitchen-toolkit"
         std::fs::remove_dir_all(staging.join("coder/skills")).unwrap();
         std::fs::write(staging.join("pa/team.toml"), "[team]\n").unwrap();
         let err = build_payload(&staging).unwrap_err().to_string();
-        assert!(err.contains("coder/skills") && err.contains("folder"), "{err}");
+        assert!(
+            err.contains("coder/skills") && err.contains("folder"),
+            "{err}"
+        );
     }
 
     #[test]
     fn a_pack_with_an_invalid_settings_file_does_not_build() {
         let staging = stage_config("cfg-settings");
-        let text = std::fs::read_to_string(staging.join("manifest.toml")).unwrap()
+        let text = std::fs::read_to_string(staging.join("manifest.toml"))
+            .unwrap()
             .replace("min_version = \"0.5.0\"", "min_version = \"1.0.0\"")
             .replace(
                 "agents_file = \"coder/AGENTS.md\"",
                 "agents_file = \"coder/AGENTS.md\"\nsettings = \"coder/settings.toml\"",
             );
         std::fs::write(staging.join("manifest.toml"), text).unwrap();
-        std::fs::write(staging.join("coder/settings.toml"), "[backend]\nmodel = \"x\"\n").unwrap();
+        std::fs::write(
+            staging.join("coder/settings.toml"),
+            "[backend]\nmodel = \"x\"\n",
+        )
+        .unwrap();
         let err = build_payload(&staging).unwrap_err().to_string();
         assert!(err.contains("settings"), "{err}");
-        std::fs::write(staging.join("coder/settings.toml"), "[verification]\ncommand = \"cargo test\"\n").unwrap();
+        std::fs::write(
+            staging.join("coder/settings.toml"),
+            "[verification]\ncommand = \"cargo test\"\n",
+        )
+        .unwrap();
         build_payload(&staging).unwrap();
     }
 
@@ -1114,11 +1179,8 @@ bin = "aivyx-kitchen-toolkit"
         assert!(matches!(err, PackError::UntrustedPublisher { .. }));
         // A DIFFERENT trusted key doesn't admit this publisher either.
         let other = keypair();
-        let err = verify_bundle(
-            &bundle,
-            &[encode_verifying_key(&other.verifying_key())],
-        )
-        .unwrap_err();
+        let err =
+            verify_bundle(&bundle, &[encode_verifying_key(&other.verifying_key())]).unwrap_err();
         assert!(matches!(err, PackError::UntrustedPublisher { .. }));
     }
 
@@ -1190,8 +1252,18 @@ bin = "aivyx-kitchen-toolkit"
             m.insert("version".into(), toml::Value::String(v.into()));
             toml::to_string(&m).unwrap()
         };
-        for bad in ["../../../.local", "1.0.0/../../x", "1.0", "1.0.0-beta", "", " 1.0.0"] {
-            assert!(PackManifest::parse(&with_version(bad)).is_err(), "{bad:?} must be refused");
+        for bad in [
+            "../../../.local",
+            "1.0.0/../../x",
+            "1.0",
+            "1.0.0-beta",
+            "",
+            " 1.0.0",
+        ] {
+            assert!(
+                PackManifest::parse(&with_version(bad)).is_err(),
+                "{bad:?} must be refused"
+            );
         }
         assert!(PackManifest::parse(&with_version("1.0.0")).is_ok());
     }

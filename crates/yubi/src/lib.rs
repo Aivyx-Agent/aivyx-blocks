@@ -196,7 +196,9 @@ pub enum YubiError {
     /// [`PinIncorrect`]).
     ///
     /// [`PinIncorrect`]: YubiError::PinIncorrect
-    #[error("YubiKeySigner was constructed with an empty User PIN -- refusing before touching the card")]
+    #[error(
+        "YubiKeySigner was constructed with an empty User PIN -- refusing before touching the card"
+    )]
     EmptyPin,
 
     /// A PIN's retry counter (`PWStatusBytes`, GET DATA tag `C4`) was

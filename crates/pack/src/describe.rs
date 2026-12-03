@@ -1,8 +1,8 @@
 //! A plain-text description of a manifest, for `aivyx-pack inspect` and
 //! the products' own `pack inspect`.
 
-use crate::{Manifest, PackManifest};
 use crate::config_pack::ConfigPackManifest;
+use crate::{Manifest, PackManifest};
 
 /// Pack-supplied text as it may reach a terminal: control characters —
 /// escape sequences that move the cursor or erase a line, newlines that
@@ -10,7 +10,13 @@ use crate::config_pack::ConfigPackManifest;
 /// reads before installing it.
 pub fn shown(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_control() || is_invisible_format(c) { c.escape_default().to_string() } else { c.to_string() })
+        .map(|c| {
+            if c.is_control() || is_invisible_format(c) {
+                c.escape_default().to_string()
+            } else {
+                c.to_string()
+            }
+        })
         .collect()
 }
 
@@ -32,7 +38,11 @@ pub fn kind(manifest: &Manifest) -> String {
         Manifest::Binary(m) => format!("tool pack for {}", shown(&m.target)),
         Manifest::Config(m) => format!(
             "config pack for {}",
-            m.products.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ")
+            m.products
+                .iter()
+                .map(|p| p.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
     }
 }
@@ -55,7 +65,11 @@ fn describe_binary(m: &PackManifest) -> String {
         m.min_daemon_version
     );
     for tp in &m.tool_processes {
-        out.push_str(&format!("tool process: {} (bin/{})\n", shown(&tp.name), shown(&tp.bin)));
+        out.push_str(&format!(
+            "tool process: {} (bin/{})\n",
+            shown(&tp.name),
+            shown(&tp.bin)
+        ));
     }
     if let Some(team) = &m.team_config {
         out.push_str(&format!("team config: config/{}\n", shown(team)));
@@ -67,7 +81,11 @@ fn list(items: &[String]) -> String {
     if items.is_empty() {
         "(none)".to_string()
     } else {
-        items.iter().map(|i| shown(i)).collect::<Vec<_>>().join(", ")
+        items
+            .iter()
+            .map(|i| shown(i))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -79,7 +97,10 @@ fn describe_config(m: &ConfigPackManifest) -> String {
         shown(&m.publisher)
     );
     if let Some(pa) = &m.pa {
-        out.push_str(&format!("\naivyx-pa part (needs aivyx-pa {} or later)\n", pa.min_version));
+        out.push_str(&format!(
+            "\naivyx-pa part (needs aivyx-pa {} or later)\n",
+            pa.min_version
+        ));
         out.push_str(&format!("  template:    {}\n", shown(&pa.template)));
         if let Some(p) = &pa.team_config {
             out.push_str(&format!("  team config: {}\n", shown(p)));
@@ -99,7 +120,12 @@ fn describe_config(m: &ConfigPackManifest) -> String {
             coder.min_version
         ));
         out.push_str(&format!("  instructions: {}\n", shown(&coder.agents_file)));
-        for (label, p) in [("skills:      ", &coder.skills), ("roster:      ", &coder.roster), ("MCP servers: ", &coder.mcp), ("settings (asks before running):", &coder.settings)] {
+        for (label, p) in [
+            ("skills:      ", &coder.skills),
+            ("roster:      ", &coder.roster),
+            ("MCP servers: ", &coder.mcp),
+            ("settings (asks before running):", &coder.settings),
+        ] {
             if let Some(p) = p {
                 out.push_str(&format!("  {label} {}\n", shown(p)));
             }
@@ -121,7 +147,10 @@ mod tests {
         let m = Manifest::parse(BM).unwrap();
         assert_eq!(kind(&m), "config pack for pa, coder");
         let text = describe(&m);
-        assert!(text.contains("aivyx-pa part (needs aivyx-pa 0.18.0 or later)"), "{text}");
+        assert!(
+            text.contains("aivyx-pa part (needs aivyx-pa 0.18.0 or later)"),
+            "{text}"
+        );
         assert!(text.contains("  requires: gmail, calendar\n"), "{text}");
         assert!(text.contains("  optional: notion\n"), "{text}");
         assert!(text.contains("  instructions: coder/AGENTS.md\n"), "{text}");
@@ -133,7 +162,10 @@ mod tests {
         assert!(!plain.contains("secrets:"), "{plain}");
         let t = BM
             .replace(r#"min_version = "0.18.0""#, r#"min_version = "2.2.0""#)
-            .replace(r#"optional = ["notion"]"#, "optional = [\"notion\"]\nrequires_secrets = [\"registry-token\", \"b\"]");
+            .replace(
+                r#"optional = ["notion"]"#,
+                "optional = [\"notion\"]\nrequires_secrets = [\"registry-token\", \"b\"]",
+            );
         let text = describe(&Manifest::parse(&t).unwrap());
         assert!(text.contains("  secrets:  registry-token, b\n"), "{text}");
     }

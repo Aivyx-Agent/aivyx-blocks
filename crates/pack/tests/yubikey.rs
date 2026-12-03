@@ -286,6 +286,9 @@ fn hub_sign_on_a_card_signs_the_prefixed_index_and_writes_nothing_that_does_not_
     let mut sign = |m: &[u8]| fake_sign(&fake, m);
     let err = sign_hub_index_on_card(&hub, &named_key, &mut sign).unwrap_err();
     assert!(matches!(err, PackError::BadSignature), "{err}");
-    assert_eq!(fake.last_signed_data(), aivyx_pack::hub::hub_index_message(index));
+    assert_eq!(
+        fake.last_signed_data(),
+        aivyx_pack::hub::hub_index_message(index)
+    );
     assert!(!hub.join("packs/index.json.sig").exists());
 }
