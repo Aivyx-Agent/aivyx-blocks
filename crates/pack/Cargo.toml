@@ -1,0 +1,45 @@
+[workspace]
+
+[package]
+name = "aivyx-pack"
+description = "Signed pack bundles for Aivyx vertical packs — build, sign, verify, unpack"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "BUSL-1.1"
+publish = false
+repository = "https://github.com/Aivyx-Agent/aivyx-pack"
+
+[dependencies]
+# `is_valid_name` for `requires_secrets`.
+aivyx-secrets = { git = "https://github.com/Aivyx-Agent/aivyx-secrets", rev = "5b871c32999c6d281f0bda5fae4faa684449b9df" }
+base64 = "0.22"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+flate2 = "1"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+# Hub manifest (`hub-check`, `hub-sign`): JSON index + bundle sha256.
+serde_json = "1"
+sha2 = "0.10"
+tar = "0.4"
+thiserror = "2"
+toml = "0.8"
+# YubiKey signing (`build --yubikey`, `yubikey-init`). Off by default: it
+# needs libpcsclite at build time, and the default build must stay free of
+# hardware dependencies.
+aivyx-yubi = { git = "https://github.com/Aivyx-Agent/aivyx-yubi", rev = "6dce9d40aa2698a36bbc62d18359a21a8ba79c9e", optional = true }
+# Same version aivyx-yubi 6dce9d4 uses; needed to name `Card<Transaction>`
+# in `yubikey::init_card`'s signature (aivyx-yubi does not re-export it).
+openpgp-card = { version = "0.7", optional = true }
+rpassword = { version = "7", optional = true }
+
+[features]
+yubikey = ["dep:aivyx-yubi", "dep:openpgp-card", "dep:rpassword"]
+# Turns on aivyx-yubi's `FakeCard` for `tests/yubikey.rs`. Separate from
+# `yubikey` so a release binary never links the fake card backend:
+# `cargo test --features test-util`.
+test-util = ["yubikey", "aivyx-yubi/test-util"]
+
+[[test]]
+name = "yubikey"
+required-features = ["test-util"]
