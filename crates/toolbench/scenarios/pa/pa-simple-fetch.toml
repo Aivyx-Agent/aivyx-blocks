@@ -1,0 +1,11 @@
+id = "pa-simple-fetch"
+product = "pa"
+category = "simple"
+messages = [
+  { role = "user", content = "Get the page at https://example.com/changelog" },
+]
+
+[expect]
+kind = "tool_call"
+any_of = ["web.fetch", "web.extract"]
+args.url = { contains = "example.com/changelog" }
