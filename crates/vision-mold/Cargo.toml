@@ -1,0 +1,46 @@
+[package]
+name = "aivyx-vision-mold"
+description = "HTTP-client backend for Aivyx-Vision's GenerationProvider trait, talking to an operator-run `mold serve` instance for image generation, coordinated via aivyx-broker's GPU lock"
+version = "0.1.1"
+edition = "2024"
+license = "BUSL-1.1"
+publish = false
+
+[dependencies]
+aivyx-route = { git = "https://github.com/Aivyx-Agent/aivyx-route", rev = "8f806d8d7618235a17236da35e3b5aaf7b9ff52e", features = ["discovery"] }
+aivyx-vision-core = { path = "../aivyx-vision-core" }
+async-trait = "0.1.89"
+base64 = "0.22"
+# Reads a reference image's width and height from its header, so
+# image-to-image keeps the picture's shape (2026-11-11 live run).
+imagesize = "0.15"
+# Shrinks a generated image to a small JPEG a model can look at
+# (model_preview); only the decoders/encoders that needs.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+# Reads a generated .glb from memory to render a preview of the mesh
+# (preview::model_preview); no file or network access for its buffers.
+gltf = { version = "1.4", default-features = false, features = ["utils"] }
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2.0.18"
+# "time" is for tokio::time::timeout -- every mold_client.rs/
+# gpu_lock_client.rs request is now wrapped in an overall per-request
+# deadline, not only reqwest's own per-read timeout (see mold_client.rs's
+# DEFAULT_MOLD_OVERALL_TIMEOUT doc comment for why).
+tokio = { version = "1.52.3", features = ["rt", "time"] }
+tracing = "0.1.44"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+# "time" is for tokio::time::sleep in the cancellation-safety regression
+# test (and the overall-deadline trickle tests below) -- previously only
+# compiled via a feature wiremock happened to pull in transitively, not
+# anything this crate declared itself. "net"/"io-util" are for the raw
+# `tokio::net::TcpListener` mock the overall-deadline trickle tests use
+# (wiremock has no primitive for streaming a response body slowly one
+# small write at a time, which is the exact shape of bug this is
+# regression-testing).
+tokio = { version = "1.52.3", features = ["macros", "time", "net", "io-util"] }
+wiremock = "0.6.5"
