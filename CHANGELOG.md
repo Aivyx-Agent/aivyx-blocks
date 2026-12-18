@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.1.0
+
+### aivyx-models (new)
+
+- The model registry: entry types, a built-in catalog (Qwen4-35B-A3B
+  UD-Q4_K_XL, Qwen3.8-27B UD-Q4_K_XL, Qwen3.5-9B Q4_K_M), an operator file
+  that adds or overrides entries, lookup by served model ID, and
+  reasoning-effort resolution from the scale (off, low, medium, high, max)
+  onto each template's values.
+
+### aivyx-route
+
+- `merge_with_registry`: a model the registry serves takes its context
+  window and unsettled capabilities from the registry. `merge` is
+  unchanged.
+
+### Dependencies
+
+- serde_json 1.0.157 (RUSTSEC-2026-0649); serde 1.0.230 (1.0.229 was
+  yanked).
+
 ## 1.0.0
 
 The 15 building-block repositories become one workspace, history
