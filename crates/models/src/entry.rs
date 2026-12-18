@@ -123,8 +123,6 @@ impl ModelEntry {
 
     /// The entry's own rules: at least one served ID, a nonzero context,
     /// and a reasoning map that covers the scale with accepted values.
-    // Called by the registry loader in a later task; tests use it now.
-    #[allow(dead_code)]
     pub(crate) fn check(&self) -> Result<(), String> {
         if self.served_as.is_empty() {
             return Err("`served_as` lists no model IDs".into());

@@ -8,5 +8,7 @@
 //! `aivyx-ecosystem/docs/superpowers/specs/2026-12-19-model-registry-design.md`.
 
 mod entry;
+mod registry;
 
 pub use entry::{Capability, EffortError, ModelEntry, ModelFile, Reasoning, SCALE, Samplers};
+pub use registry::{LoadError, Registry, Resolution, ResolveError};
