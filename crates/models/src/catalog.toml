@@ -1,1 +1,75 @@
-# Built-in catalog: filled in Task 3
+# aivyx-models built-in catalog. Facts read from the GGUFs (metadata
+# `<arch>.context_length`, `tokenizer.chat_template`) and `sha256sum` on
+# 2026-12-19; samplers from aivyx's compose files. `map` takes the scale
+# (off, low, medium, high, max) to a value the template accepts; where the
+# template lacks a level, it rounds up (more reasoning), except `off` on a
+# template that can't turn reasoning off, which takes the lowest value.
+
+[[model]]
+id = "qwen4-35b-a3b-ud-q4_k_xl"
+family = "qwen4-35b-a3b"
+quant = "UD-Q4_K_XL"
+served_as = [
+    "qwen4-35b-a3b-ud-q4_k_xl",
+    "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+]
+context_max = 1048576
+capabilities = ["completion", "tools", "thinking"]
+
+[model.reasoning]
+values = ["xhigh", "high", "low", "off"]
+default = "high"
+map = { off = "off", low = "low", medium = "high", high = "high", max = "xhigh" }
+
+[model.samplers]
+temperature = 1.0
+top_p = 0.95
+top_k = 20
+min_p = 0.0
+
+[[model.files]]
+name = "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+sha256 = "df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6"
+size = 24719106144
+
+[[model.files]]
+name = "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
+sha256 = "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+size = 11520258240
+
+[[model]]
+id = "qwen3.8-27b-ud-q4_k_xl"
+family = "qwen3.8-27b"
+quant = "UD-Q4_K_XL"
+served_as = ["Qwen3.8-27B-UD-Q4_K_XL", "Qwen3.8-27B-UD-Q4_K_XL.gguf"]
+context_max = 262144
+capabilities = ["completion", "tools", "thinking"]
+
+[model.reasoning]
+values = ["xhigh", "medium", "low"]
+default = "xhigh"
+map = { off = "low", low = "low", medium = "medium", high = "xhigh", max = "xhigh" }
+
+[model.samplers]
+temperature = 1.0
+top_p = 0.95
+top_k = 20
+min_p = 0.0
+
+[[model.files]]
+name = "Qwen3.8-27B-UD-Q4_K_XL.gguf"
+sha256 = "3f227079003add2511437e5b1e94812e363385225bf6a9b47b0054a72bc8b01e"
+size = 17559178144
+
+[[model]]
+id = "qwen3.5-9b-q4_k_m"
+family = "qwen3.5-9b"
+quant = "Q4_K_M"
+served_as = ["Qwen3.5-9B-Q4_K_M", "Qwen3.5-9B-Q4_K_M.gguf"]
+context_max = 262144
+capabilities = ["completion", "tools", "thinking"]
+
+[[model.files]]
+name = "Qwen3.5-9B-Q4_K_M.gguf"
+sha256 = "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+size = 5680522464
