@@ -12,7 +12,10 @@ publish.workspace = true
 async-trait = "0.1.89"
 clap = { version = "4.6.1", features = ["derive", "env"] }
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls"] }
-rusqlite = { version = "0.41.1", features = ["bundled"] }
+# 0.40 or 0.41: the code is the same for both. aivyx-pa's matrix-sdk 0.19
+# still pins rusqlite 0.40 (both link the native sqlite3, so one version per
+# build), so pa resolves 0.40; everything else gets 0.41 (RUSTSEC-2026-0459).
+rusqlite = { version = ">=0.40.2, <0.42", features = ["bundled"] }
 serde_json = "1.0.150"
 thiserror = "2.0.18"
 tokio = { version = "1.52.3", features = ["sync", "rt-multi-thread", "macros"] }
