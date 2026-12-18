@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.1
+
+### aivyx-kvcache
+
+- Accepts rusqlite 0.40 or 0.41 (`>=0.40.2, <0.42`; no code change), so
+  aivyx-pa, whose matrix-sdk 0.19 still pins rusqlite 0.40, can take its
+  shared crates from aivyx-blocks. Builds without that constraint keep
+  0.41.
+
 ## 1.1.0
 
 ### aivyx-models (new)
