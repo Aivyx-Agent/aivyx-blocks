@@ -111,6 +111,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aivyx-models"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "aivyx-pack"
 version = "1.0.0"
 dependencies = [

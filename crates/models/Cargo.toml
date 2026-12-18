@@ -1,0 +1,14 @@
+[package]
+name = "aivyx-models"
+description = "The model registry shared by Aivyx PA and aivyx-coder: local-model facts and reasoning-effort mapping"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+thiserror = "2"

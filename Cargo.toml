@@ -17,6 +17,7 @@ aivyx-confine = { path = "crates/confine" }
 aivyx-fieldnotes = { path = "crates/fieldnotes" }
 aivyx-injection-guard = { path = "crates/injection-guard" }
 aivyx-kvcache = { path = "crates/kvcache" }
+aivyx-models = { path = "crates/models" }
 aivyx-pack = { path = "crates/pack" }
 aivyx-playbooks = { path = "crates/playbooks" }
 aivyx-recall = { path = "crates/recall" }
