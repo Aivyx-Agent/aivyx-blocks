@@ -26,7 +26,7 @@ pub use guard::{
     resolve_local, resolve_local_with,
 };
 pub use locality::url_is_local;
-pub use merge::{DiscoveredModel, DiscoveryOutcome, DiscoveryReport, merge};
+pub use merge::{DiscoveredModel, DiscoveryOutcome, DiscoveryReport, merge, merge_with_registry};
 pub use profile::{
     Availability, Capability, CapabilitySet, EndpointRef, Locality, ModelKey, ModelProfile,
     ProfileSource, Strength, Tier,

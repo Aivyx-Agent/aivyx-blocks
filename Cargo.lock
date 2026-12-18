@@ -170,6 +170,7 @@ dependencies = [
 name = "aivyx-route"
 version = "1.0.0"
 dependencies = [
+ "aivyx-models",
  "futures-util",
  "reqwest 0.13.5",
  "serde",

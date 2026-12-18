@@ -35,6 +35,15 @@ pub struct DiscoveryReport {
     pub outcome: DiscoveryOutcome,
 }
 
+/// [`merge_with_registry`] without a registry.
+pub fn merge(
+    config: &RoutingConfig,
+    default: &DefaultEndpoint,
+    reports: &[DiscoveryReport],
+) -> Vec<ModelProfile> {
+    merge_with_registry(config, default, reports, None)
+}
+
 /// Build the candidate list: every discovered model, enriched/overridden by
 /// roster entries, plus roster-only models. Sorted by `(endpoint, id)`.
 ///
@@ -47,10 +56,16 @@ pub struct DiscoveryReport {
 /// Duplicate roster entries for the same (endpoint, id) apply in order, each
 /// overriding only the fields it sets; a capability denied by any of them is
 /// always removed.
-pub fn merge(
+///
+/// With a registry, each model it serves is then filled: an unset context
+/// window takes the entry's `context_max`, and each capability neither
+/// discovery nor the roster settled takes the entry's answer. Roster denies
+/// still apply last.
+pub fn merge_with_registry(
     config: &RoutingConfig,
     default: &DefaultEndpoint,
     reports: &[DiscoveryReport],
+    registry: Option<&aivyx_models::Registry>,
 ) -> Vec<ModelProfile> {
     // `None` = an endpoint neither the default nor configured.
     let endpoint_kind = |ep: &EndpointRef| {
@@ -165,6 +180,24 @@ pub fn merge(
         p.source.in_roster = true;
     }
 
+    if let Some(registry) = registry {
+        for p in profiles.values_mut() {
+            let Some(entry) = registry.lookup(&p.id) else {
+                continue;
+            };
+            if p.context_window.is_none() {
+                p.context_window = Some(entry.context_max);
+            }
+            for c in Capability::ALL {
+                if p.unknown_capabilities.remove(&c)
+                    && entry.capabilities.contains(&to_models_capability(c))
+                {
+                    p.capabilities.insert(c);
+                }
+            }
+        }
+    }
+
     // Apply all accumulated denies.
     for (key, denies) in all_denies {
         if let Some(p) = profiles.get_mut(&key) {
@@ -211,6 +244,18 @@ fn resolve_ollama_latest(
     p.id = id.clone();
     profiles.insert(key.clone(), p);
     None
+}
+
+/// route's capability as aivyx-models names it (same serde names).
+fn to_models_capability(c: Capability) -> aivyx_models::Capability {
+    match c {
+        Capability::Completion => aivyx_models::Capability::Completion,
+        Capability::Tools => aivyx_models::Capability::Tools,
+        Capability::Vision => aivyx_models::Capability::Vision,
+        Capability::Thinking => aivyx_models::Capability::Thinking,
+        Capability::Audio => aivyx_models::Capability::Audio,
+        Capability::Embedding => aivyx_models::Capability::Embedding,
+    }
 }
 
 #[cfg(test)]
@@ -887,5 +932,68 @@ base_url = "https://api.groq.com/openai/v1"
         assert_eq!(p.tier, Tier::Large);
         assert_eq!(p.strengths, BTreeSet::from([Strength::Code]));
         assert_eq!(p.priority, 4);
+    }
+
+    fn registry_with_qwen4() -> aivyx_models::Registry {
+        aivyx_models::Registry::from_sources(
+            r#"
+[[model]]
+id = "qwen4"
+family = "qwen4-35b-a3b"
+quant = "UD-Q4_K_XL"
+served_as = ["qwen4-35b-a3b-ud-q4_k_xl"]
+context_max = 1048576
+capabilities = ["completion", "tools", "thinking"]
+"#,
+            None,
+        )
+        .unwrap()
+    }
+
+    fn roster_only(toml_roster: &str) -> (RoutingConfig, DefaultEndpoint) {
+        #[derive(serde::Deserialize)]
+        struct Doc {
+            routing: RoutingConfig,
+        }
+        let doc: Doc = toml::from_str(toml_roster).unwrap();
+        let default = DefaultEndpoint::new("default", EndpointKind::LlamaRouter)
+            .with_base_url("http://127.0.0.1:8080");
+        (doc.routing, default)
+    }
+
+    #[test]
+    fn the_registry_fills_an_unset_context_and_unknown_capabilities() {
+        let (config, default) = roster_only(
+            "[routing]\nenabled = true\n[[routing.models]]\nid = \"qwen4-35b-a3b-ud-q4_k_xl\"\n",
+        );
+        let reg = registry_with_qwen4();
+        let p = &merge_with_registry(&config, &default, &[], Some(&reg))[0];
+        assert_eq!(p.context_window, Some(1_048_576));
+        assert!(p.capabilities.contains(&Capability::Tools));
+        assert!(!p.capabilities.contains(&Capability::Vision));
+        assert!(p.unknown_capabilities.is_empty());
+    }
+
+    #[test]
+    fn roster_values_and_denies_still_win_over_the_registry() {
+        let (config, default) = roster_only(
+            "[routing]\nenabled = true\n[[routing.models]]\nid = \"qwen4-35b-a3b-ud-q4_k_xl\"\ncontext_window = 65536\ncapabilities_deny = [\"tools\"]\n",
+        );
+        let reg = registry_with_qwen4();
+        let p = &merge_with_registry(&config, &default, &[], Some(&reg))[0];
+        assert_eq!(p.context_window, Some(65536));
+        assert!(!p.capabilities.contains(&Capability::Tools));
+    }
+
+    #[test]
+    fn merge_without_a_registry_is_unchanged() {
+        let (config, default) = roster_only(
+            "[routing]\nenabled = true\n[[routing.models]]\nid = \"qwen4-35b-a3b-ud-q4_k_xl\"\n",
+        );
+        assert_eq!(
+            merge(&config, &default, &[]),
+            merge_with_registry(&config, &default, &[], None)
+        );
+        assert_eq!(merge(&config, &default, &[])[0].context_window, None);
     }
 }
