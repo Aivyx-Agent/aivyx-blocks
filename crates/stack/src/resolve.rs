@@ -68,6 +68,12 @@ pub fn resolve<'r>(
             ),
         ));
     }
+    if config.engine == Engine::Strata && config.server_reasoning_effort.is_some() {
+        return Err(invalid(
+            "server_reasoning_effort",
+            "not used by Strata; remove it".into(),
+        ));
+    }
     let effort = |field: &str, requested: &Option<String>| -> Result<Option<String>, StackError> {
         requested
             .as_deref()
@@ -204,5 +210,22 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(err.contains("`pa.reasoning_effort`"), "{err}");
+    }
+
+    #[test]
+    fn a_server_effort_with_strata_is_an_error() {
+        let reg = Registry::builtin();
+        let c = stack(
+            "qwen4-35b-a3b-ud-q4_k_xl",
+            "strata",
+            "server_reasoning_effort = \"medium\"",
+        );
+        let err = resolve(&c, &reg, Path::new("/s/stack.toml"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("`server_reasoning_effort`") && err.contains("not used by Strata"),
+            "{err}"
+        );
     }
 }

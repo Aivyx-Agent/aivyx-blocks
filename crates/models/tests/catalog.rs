@@ -118,3 +118,18 @@ fn the_9b_lists_its_vision_projector() {
         .collect();
     assert_eq!(mmproj, ["Qwen3.5-9B-mmproj-F16.gguf"]);
 }
+
+#[test]
+fn resolving_an_effort_twice_is_a_no_op() {
+    for e in Registry::builtin().entries() {
+        let Some(r) = &e.reasoning else { continue };
+        for (level, v) in &r.map {
+            if r.values.contains(level) {
+                assert_eq!(v, level, "{}: map[{level}] must map to itself", e.id);
+            }
+        }
+        for v in &r.values {
+            assert_eq!(&e.reasoning_value(v).unwrap(), v, "{}: {v}", e.id);
+        }
+    }
+}

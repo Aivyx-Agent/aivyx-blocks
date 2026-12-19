@@ -73,7 +73,7 @@ services:
       AIVYX_PA_OPENAI_BASE_URL: "http://llama:8080"
       AIVYX_PA_PROVIDER: "llamacpp"
       AIVYX_PA_REASONING_EFFORT: "medium"
-      AIVYX_PA_STUDIO_ALLOWED_ORIGINS: "http://aivyx-nas:7843"
+      AIVYX_PA_STUDIO_ALLOWED_ORIGINS: "http://nas.example:7843"
     ports:
       - "0.0.0.0:7843:7843"
     volumes:

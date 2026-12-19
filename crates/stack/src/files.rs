@@ -65,6 +65,13 @@ pub fn survey(models_dir: &Path, entry: &ModelEntry) -> Vec<FileReport> {
 }
 
 pub fn locate(models_dir: &Path, entry: &ModelEntry) -> Result<Located, StackError> {
+    if !entry.files.iter().any(|f| f.role != Some(FileRole::Mmproj)) {
+        return Err(StackError::Invalid {
+            path: models_dir.to_path_buf(),
+            field: "model".into(),
+            message: format!("`{}` lists no model files", entry.id),
+        });
+    }
     let reports = survey(models_dir, entry);
     let problems: Vec<String> = reports
         .iter()
@@ -194,5 +201,19 @@ mod tests {
         ));
         let err = locate(d.path(), &e).unwrap_err().to_string();
         assert!(err.contains("one folder"), "{err}");
+    }
+
+    #[test]
+    fn an_entry_with_no_weight_files_is_an_error_not_a_panic() {
+        let d = tempfile::tempdir().unwrap();
+        let err = locate(d.path(), &entry("")).unwrap_err().to_string();
+        assert!(
+            err.contains("`model`") && err.contains("lists no model files"),
+            "{err}"
+        );
+        let only_proj = entry(&file("p.gguf", 2, "role = \"mmproj\"\n"));
+        std::fs::write(d.path().join("p.gguf"), b"pp").unwrap();
+        let err = locate(d.path(), &only_proj).unwrap_err().to_string();
+        assert!(err.contains("lists no model files"), "{err}");
     }
 }

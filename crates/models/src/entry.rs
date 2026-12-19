@@ -208,10 +208,13 @@ impl ModelEntry {
             }
         }
         for f in &self.files {
-            let hex = f.sha256.len() == 64 && f.sha256.bytes().all(|b| b.is_ascii_hexdigit());
+            let hex = f.sha256.len() == 64
+                && f.sha256
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
             if !hex {
                 return Err(format!(
-                    "file `{}`: sha256 must be 64 hex characters",
+                    "file `{}`: sha256 must be 64 lowercase hex characters",
                     f.name
                 ));
             }
@@ -219,7 +222,19 @@ impl ModelEntry {
                 if !src.starts_with("https://") {
                     return Err(format!("file `{}`: source must be an https URL", f.name));
                 }
-                if src.contains("/resolve/main/") {
+                if let Some(rest) = src.strip_prefix("https://huggingface.co/") {
+                    let pinned = rest.split_once("/resolve/").is_some_and(|(_, tail)| {
+                        let rev = tail.split('/').next().unwrap_or("");
+                        rev.len() == 40
+                            && rev.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                    });
+                    if !pinned {
+                        return Err(format!(
+                            "file `{}`: a huggingface.co source must be pinned to a commit (`/resolve/<40 hex characters>/`)",
+                            f.name
+                        ));
+                    }
+                } else if src.contains("/resolve/main/") {
                     return Err(format!(
                         "file `{}`: source must be pinned to a commit, not `main`",
                         f.name
@@ -424,5 +439,40 @@ sha256 = "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f"
             .check()
             .unwrap_err();
         assert!(err.contains("pinned"), "{err}");
+    }
+
+    #[test]
+    fn check_rejects_an_uppercase_sha256() {
+        let mut m = qwen4();
+        m.files.push(ModelFile {
+            name: "a.gguf".into(),
+            sha256: "A".repeat(64),
+            size: None,
+            source: None,
+            role: None,
+        });
+        let err = m.check().unwrap_err();
+        assert!(err.contains("lowercase"), "{err}");
+    }
+
+    #[test]
+    fn check_rejects_a_huggingface_source_on_a_tag_or_branch() {
+        for tail in [
+            "v1.0",
+            "dev",
+            "3885219B6810B007914F3A7950A8D1B469D598A5",
+            "3885219",
+        ] {
+            let err = with_source(&format!("https://huggingface.co/u/r/resolve/{tail}/a.gguf"))
+                .check()
+                .unwrap_err();
+            assert!(err.contains("pinned to a commit"), "{tail}: {err}");
+        }
+    }
+
+    #[test]
+    fn check_leaves_other_hosts_to_the_https_rule() {
+        let m = with_source("https://example.org/files/v1/a.gguf");
+        assert_eq!(m.check(), Ok(()));
     }
 }

@@ -81,7 +81,8 @@ pub enum Gpu {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ports {
-    /// Host address the ports bind to; default 127.0.0.1.
+    /// Host address the Studio port is published on; default 127.0.0.1. The
+    /// model server's port, when set, is always 127.0.0.1.
     #[serde(default = "default_bind")]
     pub bind: String,
     /// The model server's host port; none means not published.

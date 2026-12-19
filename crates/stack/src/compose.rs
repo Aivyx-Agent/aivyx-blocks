@@ -132,8 +132,9 @@ pub fn render_compose(
     let server = c.engine.service();
     let strata = c.engine == Engine::Strata;
     let mount = models_mount(models_dir_compose, models_dir_fs, located);
-    let port = |host: Option<u16>, inner: u16| {
-        host.map(|h| ("ports", strs([format!("{}:{h}:{inner}", c.ports.bind)])))
+    // The model server's port is always loopback; `bind` is the Studio's.
+    let port = |bind: &str, host: Option<u16>, inner: u16| {
+        host.map(|h| ("ports", strs([format!("{bind}:{h}:{inner}")])))
     };
 
     // --- the model server
@@ -192,7 +193,7 @@ pub fn render_compose(
                 srv.push(("environment", env(genv.into_iter().collect())));
             }
             srv.push(("volumes", interps([mount])));
-            srv.extend(port(c.ports.server, 8080));
+            srv.extend(port("127.0.0.1", c.ports.server, 8080));
             srv.push((
                 "healthcheck",
                 map(vec![
@@ -236,7 +237,7 @@ pub fn render_compose(
             srv.push(("secrets", strs(["strata_api_key"])));
             let data = c.strata.as_ref().expect("checked at parse").data.compose();
             srv.push(("volumes", interps([mount, format!("{data}:/data")])));
-            srv.extend(port(c.ports.server, 8080));
+            srv.extend(port("127.0.0.1", c.ports.server, 8080));
             srv.push((
                 "healthcheck",
                 map(vec![
@@ -298,7 +299,7 @@ pub fn render_compose(
         ));
     }
     pa.push(("environment", env(vars.into_iter().collect())));
-    pa.extend(port(c.ports.studio, 7843));
+    pa.extend(port(&c.ports.bind, c.ports.studio, 7843));
     let mut vols = vec![
         interp(format!("{}:/root/.aivyx-pa", c.pa.data.compose())),
         interp(format!("{}:/work", c.pa.work.compose())),
@@ -392,7 +393,8 @@ pub fn render_coder_config(
     backend.insert("base_url".into(), format!("http://{server}:8080/v1").into());
     backend.insert("model".into(), r.served_id.clone().into());
     backend.insert("context_tokens".into(), i64::from(c.context).into());
-    match c.coder.as_ref().and_then(|cd| cd.reasoning_effort.clone()) {
+    // The resolved value, like pa: coder gets what the template accepts.
+    match r.coder_effort.clone() {
         Some(e) => backend.insert("reasoning_effort".into(), e.into()),
         None => backend.remove("reasoning_effort"),
     };
@@ -543,7 +545,7 @@ reasoning_effort = "medium"
             "{out}"
         );
         assert!(out.contains("context_tokens = 65536"), "{out}");
-        assert!(out.contains("reasoning_effort = \"medium\""), "{out}");
+        assert!(out.contains("reasoning_effort = \"high\""), "{out}");
         assert!(
             out.contains("api_key_file = \"/run/secrets/strata_api_key\""),
             "{out}"
@@ -627,5 +629,16 @@ env = { FAMILY = "f$x", API_KEY_FILE = "/elsewhere", CONTEXT = "1" }
             "{out}"
         );
         assert!(out.contains("start_period: \"10m\""), "{out}");
+    }
+
+    #[test]
+    fn the_server_port_is_loopback_and_bind_is_the_studios() {
+        let text = QWEN4_STRATA.replace(
+            "[ports]\nserver = 8095\nstudio = 7843",
+            "[ports]\nbind = \"0.0.0.0\"\nserver = 8090\nstudio = 7843",
+        );
+        let out = render(&text, &located_qwen4());
+        assert!(out.contains("\"127.0.0.1:8090:8080\""), "{out}");
+        assert!(out.contains("\"0.0.0.0:7843:7843\""), "{out}");
     }
 }

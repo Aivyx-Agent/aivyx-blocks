@@ -35,7 +35,7 @@ fn cases() -> Vec<Case> {
         Case {
             name: "qwen38-27b-llamacpp-uuid-docker",
             stack: leak(String::from(
-                "model = \"qwen3.8-27b-ud-q4_k_xl\"\nengine = \"llamacpp\"\ncontext = 65536\nmodels_dir = \"/mnt/models\"\nengine_runtime = \"docker\"\nserver_reasoning_effort = \"medium\"\n[gpu]\nuuid = \"GPU-00000000-0000-0000-0000-000000000000\"\n[ports]\nbind = \"0.0.0.0\"\nstudio = 7843\n[pa]\nimage = \"ghcr.io/aivyx-agent/aivyx-pa:2.4.0\"\nreasoning_effort = \"medium\"\ndata = \"/mnt/apps/aivyx-pa/home\"\nwork = \"/mnt/apps/aivyx-pa/work\"\nstudio_allowed_origins = [\"http://aivyx-nas:7843\"]\nextra_volumes = [\"/mnt/apps/kvcache:/root/.aivyx-pa/data/aivyx-pa/kvcache\"]\n",
+                "model = \"qwen3.8-27b-ud-q4_k_xl\"\nengine = \"llamacpp\"\ncontext = 65536\nmodels_dir = \"/mnt/models\"\nengine_runtime = \"docker\"\nserver_reasoning_effort = \"medium\"\n[gpu]\nuuid = \"GPU-00000000-0000-0000-0000-000000000000\"\n[ports]\nbind = \"0.0.0.0\"\nstudio = 7843\n[pa]\nimage = \"ghcr.io/aivyx-agent/aivyx-pa:2.4.0\"\nreasoning_effort = \"medium\"\ndata = \"/mnt/apps/aivyx-pa/home\"\nwork = \"/mnt/apps/aivyx-pa/work\"\nstudio_allowed_origins = [\"http://nas.example:7843\"]\nextra_volumes = [\"/mnt/apps/kvcache:/root/.aivyx-pa/data/aivyx-pa/kvcache\"]\n",
             )),
             located: Located {
                 dir: PathBuf::from("/mnt/models"),

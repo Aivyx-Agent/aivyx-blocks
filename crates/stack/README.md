@@ -40,7 +40,7 @@ server_reasoning_effort = "high"     # optional server-side default; unset keeps
 cdi = "nvidia.com/gpu=all"           # a CDI device; or use: uuid = "GPU-..." (a deploy.resources reservation)
 
 [ports]                              # the whole section is optional
-bind = "127.0.0.1"                   # host address for published ports (default 127.0.0.1)
+bind = "127.0.0.1"                   # host address the Studio is published on (default 127.0.0.1); the model server's port, when set, is always 127.0.0.1
 server = 8095                        # publish the model server on this host port (default: not published)
 studio = 7843                        # the Studio's host port (default 7843; 0 means not published)
 
@@ -78,7 +78,9 @@ with `aivyx-stack: `.
   `coder/config.toml` and any secret file that is missing. Files are written
   atomically. It refuses to replace a `compose.yml` or coder config that
   was not written by aivyx-stack unless you pass `--force`. `--stdout`
-  prints the compose file and writes nothing.
+  prints the compose file and writes nothing: it writes no secret files
+  either, so create them yourself (`secrets/aivyx_pa_passphrase` and, for
+  Strata, `secrets/strata_api_key`).
 - `aivyx-stack models` checks the model files: size first, then sha256.
   `--download` fetches the missing files from the registry's `source` URLs
   (resumable, hashed while it streams, moved into place only when the hash
@@ -103,8 +105,19 @@ Downloads use the first layout.
 Secrets are files, never values in the compose file. `generate` creates
 `secrets/aivyx_pa_passphrase` and, for Strata, `secrets/strata_api_key`:
 32 random bytes, base64, mode 0600, in a folder with mode 0700. An existing
-secret file is never overwritten. No secret is written to `compose.yml`,
-`coder/config.toml` or the terminal.
+secret file is never overwritten. No secret is written to `compose.yml` or
+the terminal. The tool writes no secret value of its own to
+`coder/config.toml`, removes `[backend] api_key`, and writes the file
+owner-only (mode 0600) because the other sections of `base_config` are
+copied as they are.
+
+## Reasoning efforts and paths
+
+The containers do not see the host's `~/.config/aivyx/models.toml`: the
+stack resolves each `reasoning_effort` on the host and writes the resolved
+values (pa and coder both get the value the model's template accepts). A
+leading `~` in a path becomes `${HOME}` in `compose.yml`, which compose
+expands in the environment of whoever runs it.
 
 ## Strata
 
