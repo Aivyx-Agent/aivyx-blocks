@@ -5,6 +5,7 @@
 
 pub mod compose;
 pub mod config;
+pub mod download;
 pub mod files;
 pub mod generate;
 pub mod resolve;
