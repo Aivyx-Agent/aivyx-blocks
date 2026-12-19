@@ -35,7 +35,13 @@ pub fn ensure_secret(path: &Path) -> Result<bool, StackError> {
         .mode(0o600)
         .open(path)
         .map_err(io)?;
-    f.write_all(value.as_bytes()).map_err(io)?;
+    // A failed write must not leave an empty or truncated secret behind: it
+    // would be kept forever and hand pa a bad passphrase.
+    if let Err(e) = f.write_all(value.as_bytes()).and_then(|()| f.sync_all()) {
+        drop(f);
+        let _ = std::fs::remove_file(path);
+        return Err(io(e));
+    }
     Ok(true)
 }
 
