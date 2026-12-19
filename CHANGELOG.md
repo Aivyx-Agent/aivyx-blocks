@@ -4,6 +4,7 @@
 
 ### aivyx-stack
 - A download the server ends early keeps its `.part`, so the next `models --download` resumes it (it was deleted and started over).
+- A dropped download's error says the partial file is kept and how to resume; a download never writes past the registry size (a longer body is an error and the `.part` is removed).
 
 ## 1.2.0
 

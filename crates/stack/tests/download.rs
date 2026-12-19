@@ -27,6 +27,8 @@ enum Mode {
     Unauthorized,
     /// Promise the full Content-Length, send only the first N bytes, close.
     ShortBody(usize),
+    /// Send the body followed by N extra bytes (Content-Length covers both).
+    LongBody(usize),
 }
 
 fn serve(body: Vec<u8>) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
@@ -58,9 +60,14 @@ fn serve_with(body: Vec<u8>, mode: Mode) -> (String, Arc<Mutex<Vec<Option<String
             seen2.lock().unwrap().push(range.clone());
             let total = body.len();
             let start: usize = range.as_deref().map(|r| r.parse().unwrap()).unwrap_or(0);
+            let extended: Vec<u8> = match mode {
+                Mode::LongBody(n) => [&body[..], &vec![b'z'; n][..]].concat(),
+                _ => Vec::new(),
+            };
             let (head, payload): (String, &[u8]) = match mode {
                 Mode::Unauthorized => ("401 Unauthorized".into(), &[]),
                 Mode::IgnoreRange => ("200 OK".into(), &body[..]),
+                Mode::LongBody(_) => ("200 OK".into(), &extended[..]),
                 Mode::Always416 if range.is_some() => ("416 Range Not Satisfiable".into(), &[]),
                 Mode::BadContentRange if range.is_some() => (
                     format!(
@@ -82,17 +89,26 @@ fn serve_with(body: Vec<u8>, mode: Mode) -> (String, Arc<Mutex<Vec<Option<String
                 ),
                 _ => ("200 OK".into(), &body[..]),
             };
-            write!(
-                stream,
+            let header = format!(
                 "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 payload.len()
-            )
-            .unwrap();
-            let sent = match mode {
-                Mode::ShortBody(n) => &payload[..n.min(payload.len())],
-                _ => payload,
-            };
-            let _ = stream.write_all(sent);
+            );
+            match mode {
+                // These close the connection on the client's side or ours,
+                // so a failed write is expected.
+                Mode::ShortBody(n) => {
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(&payload[..n.min(payload.len())]);
+                }
+                Mode::LongBody(_) => {
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(payload);
+                }
+                _ => {
+                    stream.write_all(header.as_bytes()).unwrap();
+                    stream.write_all(payload).unwrap();
+                }
+            }
         }
     });
     (url, seen)
@@ -378,13 +394,13 @@ fn a_body_the_server_ends_early_keeps_the_part_and_the_next_call_resumes() {
     let err = dl(&url, &dest, &body, Some(body.len() as u64))
         .unwrap_err()
         .to_string();
-    // Whether reqwest reports the early close as a read error or as EOF,
-    // the bytes received stay on disk.
+    assert!(err.contains("the partial file is kept"), "{err}");
+    assert!(err.contains("models --download"), "{err}");
     assert!(!dest.exists());
+    // The server flushed exactly 3000 bytes before closing, so exactly those
+    // are kept.
     let kept = std::fs::read(&part).expect("the .part is kept");
-    assert_eq!(kept, &body[..kept.len()]);
-    assert!(kept.len() < body.len(), "{err}");
-    eprintln!("kept {} bytes: {err}", kept.len());
+    assert_eq!(kept, &body[..3000]);
 
     let (url2, seen) = serve(body.clone());
     dl(&url2, &dest, &body, Some(body.len() as u64)).unwrap();
@@ -411,4 +427,21 @@ fn a_clean_eof_short_of_the_size_says_incomplete_and_how_to_resume() {
     assert!(err.contains("600 of 1000 bytes"), "{err}");
     assert_eq!(std::fs::read(d.path().join("m.gguf.part")).unwrap(), short);
     assert!(!dest.exists());
+}
+
+#[test]
+fn a_server_that_sends_more_than_the_size_is_an_error_and_leaves_nothing() {
+    let body = b"abcdefghij".repeat(100);
+    let (url, _) = serve_with(body.clone(), Mode::LongBody(500));
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("m.gguf");
+    let err = dl(&url, &dest, &body, Some(body.len() as u64))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("the server sent more than the expected 1000 bytes"),
+        "{err}"
+    );
+    assert!(!dest.exists());
+    assert!(!d.path().join("m.gguf.part").exists());
 }

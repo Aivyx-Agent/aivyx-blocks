@@ -154,10 +154,31 @@ pub fn download_file(
         std::fs::File::create(&part).map_err(io(&part))?
     };
     let mut buf = vec![0u8; 1 << 20];
+    // With a known size, never write past it.
+    let mut room = size.map(|total| total - if resumed { have } else { 0 });
     loop {
-        let n = resp.read(&mut buf).map_err(|e| dl(e.to_string()))?;
+        let n = resp.read(&mut buf).map_err(|e| {
+            if size.is_some() {
+                dl(format!(
+                    "{e}; the partial file is kept: run `aivyx-stack models --download` again to resume"
+                ))
+            } else {
+                dl(e.to_string())
+            }
+        })?;
         if n == 0 {
             break;
+        }
+        if let Some(r) = room.as_mut() {
+            if n as u64 > *r {
+                drop(file);
+                let _ = std::fs::remove_file(&part);
+                return Err(dl(format!(
+                    "the server sent more than the expected {} bytes",
+                    size.unwrap_or(0)
+                )));
+            }
+            *r -= n as u64;
         }
         hasher.update(&buf[..n]);
         file.write_all(&buf[..n]).map_err(io(&part))?;
