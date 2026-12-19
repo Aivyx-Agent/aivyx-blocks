@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1
 
 ### aivyx-stack
 - coder's generated config folder is mounted whole, so coder can write its log there (the single-file mount stopped coder at start-up).

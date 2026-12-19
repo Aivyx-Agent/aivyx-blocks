@@ -18,7 +18,7 @@ To switch models, change `model =` (and `engine =`) in `stack.toml` and run
 ## Install
 
 ```
-cargo install --git https://github.com/Aivyx-Agent/aivyx-blocks --tag v1.2.0 aivyx-stack
+cargo install --git https://github.com/Aivyx-Agent/aivyx-blocks --tag v1.2.1 aivyx-stack
 ```
 
 ## `stack.toml`
