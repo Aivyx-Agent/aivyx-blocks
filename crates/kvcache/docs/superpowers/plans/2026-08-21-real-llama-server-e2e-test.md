@@ -4,7 +4,7 @@
 
 **Goal:** Implement and actually run, against a real `llama-server`, the gated end-to-end test designed 2026-08-16 (`docs/superpowers/specs/2026-08-16-real-llama-server-e2e-test-design.md`) but never written — the one test shape proven this session to catch what mocked tests structurally can't.
 
-**Architecture:** One new `#[ignore]`d `#[tokio::test]` integration test (`tests/real_llama_server_e2e.rs`) that spawns and tears down its own real `llama-server` process, then drives `LlamaServerSlotStore` against it through a save → restore → evict-and-verify-the-real-file-is-gone sequence. Verified for real on a GPU test rig (`10.80.80.148`) reached over SSH, since this machine has no `llama-server` binary; the rig needs a Rust toolchain installed first, since it has none today.
+**Architecture:** One new `#[ignore]`d `#[tokio::test]` integration test (`tests/real_llama_server_e2e.rs`) that spawns and tears down its own real `llama-server` process, then drives `LlamaServerSlotStore` against it through a save → restore → evict-and-verify-the-real-file-is-gone sequence. Verified for real on a GPU test rig (`gpu-rig`) reached over SSH, since this machine has no `llama-server` binary; the rig needs a Rust toolchain installed first, since it has none today.
 
 **Tech Stack:** Rust (`aivyx-kvcache` crate), `tokio`, `reqwest`, `tempfile` (all already crate dependencies — no new ones), real `llama-server` (already installed on the rig) + a real GGUF model (already present on the rig).
 
@@ -318,14 +318,14 @@ git commit -m "test: add real llama-server e2e test (save/restore/evict round tr
 - Consumes: Task 1's `tests/real_llama_server_e2e.rs`, unmodified, plus the crate's own `Cargo.toml`/`Cargo.lock`/`src/`.
 - Produces: a PASS/FAIL report with the real test output — no interface other tasks depend on.
 
-**Context:** this machine has no `llama-server` binary; the rig (`10.80.80.148`, reachable via `ssh 10.80.80.148`, already has `llama-server` at `/usr/bin/llama-server` and a GGUF model at `/home/julian/models/Qwen3.5-9B-Q4_K_M.gguf`) has no Rust toolchain. This task installs one there, then builds and runs Task 1's test against the rig's real GPU (confirmed present: an RTX 3090) and real model.
+**Context:** this machine has no `llama-server` binary; the rig (`gpu-rig`, reachable via `ssh gpu-rig`, already has `llama-server` at `/usr/bin/llama-server` and a GGUF model at `/home/julian/models/Qwen3.5-9B-Q4_K_M.gguf`) has no Rust toolchain. This task installs one there, then builds and runs Task 1's test against the rig's real GPU (confirmed present: an RTX 3090) and real model.
 
 **A note on SSH reliability, from this session's own real experience running commands against this exact rig:** multi-line heredocs and heavily-quoted inline one-liners over `ssh host '...'` are fragile — nested shell-escaping across the SSH layer repeatedly produced corrupted commands or silent no-ops in earlier work this session. Prefer writing any nontrivial command sequence to a local file first and `scp`-ing it over, then running it with a single short `ssh host 'bash /path/to/script.sh'` (or `python3 /path/to/script.py`) call. Every step below follows that pattern.
 
 - [ ] **Step 1: Install Rust on the rig**
 
 ```bash
-ssh 10.80.80.148 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y'
+ssh gpu-rig 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y'
 ```
 
 Expected: installs to `~/.cargo` and `~/.rustup` on the rig, printing a success message ending in something like `Rust is installed now. Great!`.
@@ -333,7 +333,7 @@ Expected: installs to `~/.cargo` and `~/.rustup` on the rig, printing a success 
 Verify it's on `PATH` for future non-interactive SSH commands (rustup's installer appends to `~/.profile`/`~/.bashrc`, which a non-interactive `ssh host 'cmd'` shell does not source):
 
 ```bash
-ssh 10.80.80.148 '~/.cargo/bin/cargo --version'
+ssh gpu-rig '~/.cargo/bin/cargo --version'
 ```
 
 Expected: prints a real cargo version (e.g. `cargo 1.9x.x`). Use the explicit `~/.cargo/bin/cargo` path (not bare `cargo`) in every subsequent step in this task, for the same non-interactive-shell reason.
@@ -343,8 +343,8 @@ Expected: prints a real cargo version (e.g. `cargo 1.9x.x`). Use the explicit `~
 From this repo's root (the worktree this task is running in):
 
 ```bash
-ssh 10.80.80.148 'mkdir -p ~/aivyx-kvcache-e2e'
-rsync -az --exclude target --exclude .git ./ 10.80.80.148:~/aivyx-kvcache-e2e/
+ssh gpu-rig 'mkdir -p ~/aivyx-kvcache-e2e'
+rsync -az --exclude target --exclude .git ./ gpu-rig:~/aivyx-kvcache-e2e/
 ```
 
 Expected: `rsync` completes with no errors. `--exclude target` skips this machine's own build artifacts (irrelevant and large — the rig will build fresh); `--exclude .git` skips history (not needed to build or test).
@@ -352,7 +352,7 @@ Expected: `rsync` completes with no errors. `--exclude target` skips this machin
 Verify Task 1's test file made it over:
 
 ```bash
-ssh 10.80.80.148 'test -f ~/aivyx-kvcache-e2e/tests/real_llama_server_e2e.rs && echo PRESENT'
+ssh gpu-rig 'test -f ~/aivyx-kvcache-e2e/tests/real_llama_server_e2e.rs && echo PRESENT'
 ```
 
 Expected: `PRESENT`.
@@ -362,7 +362,7 @@ Expected: `PRESENT`.
 A stray `llama-server` from earlier manual work on this rig could hold the port this test's `free_port()` happens to pick, or (more likely) just be a leftover process worth cleaning up before a fresh run:
 
 ```bash
-ssh 10.80.80.148 'pkill -9 -f llama-server; sleep 2; pgrep -f llama-server; echo "pgrep_exit=$?"'
+ssh gpu-rig 'pkill -9 -f llama-server; sleep 2; pgrep -f llama-server; echo "pgrep_exit=$?"'
 ```
 
 Expected: `pgrep_exit=1` (no matching process — confirms nothing is running). If it prints a PID instead, something didn't die; investigate before proceeding rather than starting the test against a machine with an unknown llama-server already holding GPU memory.
@@ -370,7 +370,7 @@ Expected: `pgrep_exit=1` (no matching process — confirms nothing is running). 
 Now run the test itself. This will take a few minutes — model loading onto the GPU is the dominant cost, and the test's own 120s health-check timeout is generous for that:
 
 ```bash
-ssh 10.80.80.148 'cd ~/aivyx-kvcache-e2e && AIVYX_KVCACHE_E2E_MODEL_PATH=/home/julian/models/Qwen3.5-9B-Q4_K_M.gguf ~/.cargo/bin/cargo test --test real_llama_server_e2e -- --ignored --nocapture'
+ssh gpu-rig 'cd ~/aivyx-kvcache-e2e && AIVYX_KVCACHE_E2E_MODEL_PATH=/home/julian/models/Qwen3.5-9B-Q4_K_M.gguf ~/.cargo/bin/cargo test --test real_llama_server_e2e -- --ignored --nocapture'
 ```
 
 Expected: `test real_llama_server_save_restore_evict_round_trip ... ok`, `test result: ok. 1 passed; 0 failed`. If it fails, read the actual assertion message — per this task's own file list note above, a real failure here means a real bug in `src/llama_server.rs`, not a flaw in the test; fix the source, re-run Task 1's Step 2 (`cargo test --workspace` locally) to confirm the fix doesn't break anything else, then re-run this step.
@@ -380,7 +380,7 @@ Expected: `test real_llama_server_save_restore_evict_round_trip ... ok`, `test r
 The test's own `ServerGuard` should have killed its child process on completion:
 
 ```bash
-ssh 10.80.80.148 'pgrep -f llama-server; echo "pgrep_exit=$?"'
+ssh gpu-rig 'pgrep -f llama-server; echo "pgrep_exit=$?"'
 ```
 
 Expected: `pgrep_exit=1` — no llama-server process left running. If one is still present, `ServerGuard`'s `Drop` impl didn't fire as expected; this is worth investigating (a real resource-leak bug in the test itself), not something to wave off given this task's own note above.
