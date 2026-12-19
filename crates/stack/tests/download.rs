@@ -6,12 +6,34 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use aivyx_stack::download::{check_space, download_file};
+use aivyx_stack::download::{check_space, download_file, download_missing};
+use aivyx_stack::files::{FileReport, FileState};
+use aivyx_stack::verify::VerifyCache;
 use sha2::{Digest, Sha256};
 
-/// Serves `body` on 127.0.0.1, honouring `Range: bytes=N-`. Records each
-/// request's Range header.
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    /// Honour `Range`, answer 416 for a start at or past the end.
+    Honour,
+    /// Ignore `Range`; always 200 with the whole body.
+    IgnoreRange,
+    /// Answer every Range request 416.
+    Always416,
+    /// Answer a Range request 206 but with a `Content-Range` starting at 0.
+    BadContentRange,
+    /// Answer a Range request 206 with no `Content-Range`.
+    NoContentRange,
+    /// Answer 401 to everything.
+    Unauthorized,
+}
+
 fn serve(body: Vec<u8>) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
+    serve_with(body, Mode::Honour)
+}
+
+/// Serves `body` on 127.0.0.1 according to `mode`. Records each request's
+/// Range header.
+fn serve_with(body: Vec<u8>, mode: Mode) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/m.gguf", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -32,20 +54,39 @@ fn serve(body: Vec<u8>) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
                 }
             }
             seen2.lock().unwrap().push(range.clone());
+            let total = body.len();
             let start: usize = range.as_deref().map(|r| r.parse().unwrap()).unwrap_or(0);
-            let part = &body[start..];
-            let status = if start > 0 {
-                "206 Partial Content"
-            } else {
-                "200 OK"
+            let (head, payload): (String, &[u8]) = match mode {
+                Mode::Unauthorized => ("401 Unauthorized".into(), &[]),
+                Mode::IgnoreRange => ("200 OK".into(), &body[..]),
+                Mode::Always416 if range.is_some() => ("416 Range Not Satisfiable".into(), &[]),
+                Mode::BadContentRange if range.is_some() => (
+                    format!(
+                        "206 Partial Content\r\nContent-Range: bytes 0-{}/{total}",
+                        total - 1
+                    ),
+                    &body[..],
+                ),
+                Mode::NoContentRange if range.is_some() => {
+                    ("206 Partial Content".into(), &body[start..])
+                }
+                _ if start >= total && range.is_some() => ("416 Range Not Satisfiable".into(), &[]),
+                _ if range.is_some() => (
+                    format!(
+                        "206 Partial Content\r\nContent-Range: bytes {start}-{}/{total}",
+                        total - 1
+                    ),
+                    &body[start..],
+                ),
+                _ => ("200 OK".into(), &body[..]),
             };
             write!(
                 stream,
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                part.len()
+                "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                payload.len()
             )
             .unwrap();
-            stream.write_all(part).unwrap();
+            stream.write_all(payload).unwrap();
         }
     });
     (url, seen)
@@ -136,4 +177,187 @@ fn not_enough_space_stops_before_downloading() {
 #[test]
 fn check_space_passes_when_unknown() {
     check_space(Path::new("/x"), 10, None).unwrap();
+}
+
+fn dl(
+    url: &str,
+    dest: &Path,
+    body: &[u8],
+    size: Option<u64>,
+) -> Result<(), aivyx_stack::StackError> {
+    download_file(&client(), url, dest, size, &sha(body), &plenty)
+}
+
+#[test]
+fn a_complete_part_with_the_right_hash_is_renamed_without_a_request() {
+    let body = b"abcdefghij".repeat(100);
+    let (url, seen) = serve(body.clone());
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("m.gguf");
+    std::fs::write(d.path().join("m.gguf.part"), &body).unwrap();
+    dl(&url, &dest, &body, Some(body.len() as u64)).unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), body);
+    assert!(!d.path().join("m.gguf.part").exists());
+    assert!(seen.lock().unwrap().is_empty(), "no request was made");
+}
+
+#[test]
+fn a_complete_part_with_wrong_content_is_deleted_and_downloaded_again() {
+    let body = b"abcdefghij".repeat(100);
+    let (url, seen) = serve(body.clone());
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("m.gguf");
+    std::fs::write(d.path().join("m.gguf.part"), b"z".repeat(body.len())).unwrap();
+    dl(&url, &dest, &body, Some(body.len() as u64)).unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), body);
+    assert_eq!(seen.lock().unwrap().as_slice(), [None]);
+}
+
+#[test]
+fn a_416_with_a_complete_part_of_unknown_size_renames_it() {
+    let body = b"abcdefghij".repeat(100);
+    let (url, seen) = serve(body.clone());
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("m.gguf");
+    std::fs::write(d.path().join("m.gguf.part"), &body).unwrap();
+    dl(&url, &dest, &body, None).unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), body);
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_416_with_a_wrong_part_restarts_from_zero() {
+    let body = b"abcdefghij".repeat(100);
+    let (url, seen) = serve_with(body.clone(), Mode::Always416);
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("m.gguf");
+    std::fs::write(d.path().join("m.gguf.part"), b"z".repeat(300)).unwrap();
+    dl(&url, &dest, &body, Some(body.len() as u64)).unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), body);
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        [Some("300".to_string()), None]
+    );
+}
+
+#[test]
+fn a_server_that_ignores_range_still_yields_a_correct_file() {
+    let body = b"abcdefghij".repeat(100);
+    let (url, _) = serve_with(body.clone(), Mode::IgnoreRange);
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("m.gguf");
+    std::fs::write(d.path().join("m.gguf.part"), &body[..400]).unwrap();
+    dl(&url, &dest, &body, Some(body.len() as u64)).unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), body);
+}
+
+#[test]
+fn a_200_to_a_range_request_rechecks_space_for_the_whole_file() {
+    let body = b"abcdefghij".repeat(100);
+    let (url, _) = serve_with(body.clone(), Mode::IgnoreRange);
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("m.gguf");
+    std::fs::write(d.path().join("m.gguf.part"), &body[..900]).unwrap();
+    // Enough for the remaining 100 bytes, not for all 1000.
+    let tight = |_: &Path| Some(150u64);
+    let err = download_file(&client(), &url, &dest, Some(1000), &sha(&body), &tight)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("needs 1000 bytes free, 150 available"),
+        "{err}"
+    );
+    assert!(!dest.exists());
+}
+
+#[test]
+fn a_content_range_at_the_wrong_offset_restarts_from_zero() {
+    let body = b"abcdefghij".repeat(100);
+    let (url, seen) = serve_with(body.clone(), Mode::BadContentRange);
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("m.gguf");
+    std::fs::write(d.path().join("m.gguf.part"), &body[..400]).unwrap();
+    dl(&url, &dest, &body, Some(body.len() as u64)).unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), body);
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        [Some("400".to_string()), None]
+    );
+}
+
+#[test]
+fn a_missing_content_range_restarts_from_zero() {
+    let body = b"abcdefghij".repeat(100);
+    let (url, seen) = serve_with(body.clone(), Mode::NoContentRange);
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("m.gguf");
+    std::fs::write(d.path().join("m.gguf.part"), &body[..400]).unwrap();
+    dl(&url, &dest, &body, Some(body.len() as u64)).unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), body);
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        [Some("400".to_string()), None]
+    );
+}
+
+#[test]
+fn a_401_names_the_url() {
+    let (url, _) = serve_with(b"x".to_vec(), Mode::Unauthorized);
+    let d = tempfile::tempdir().unwrap();
+    let err = dl(&url, &d.path().join("m.gguf"), b"x", Some(1))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains(&url) && err.contains("401"), "{err}");
+}
+
+fn report(dir: &Path, body: &[u8], source: Option<String>, state: FileState) -> FileReport {
+    FileReport {
+        file: aivyx_models::ModelFile {
+            name: "m.gguf".into(),
+            sha256: sha(body),
+            size: Some(body.len() as u64),
+            source,
+            role: None,
+        },
+        path: dir.join("m.gguf"),
+        state,
+    }
+}
+
+#[test]
+fn download_missing_without_a_source_names_the_file_and_path() {
+    let d = tempfile::tempdir().unwrap();
+    let r = report(d.path(), b"x", None, FileState::Missing);
+    let mut cache = VerifyCache::default();
+    let out = download_missing(&[r], &mut cache);
+    let err = out[0].1.as_ref().unwrap_err().to_string();
+    assert!(err.contains("m.gguf"), "{err}");
+    assert!(
+        err.contains(&d.path().join("m.gguf").display().to_string()),
+        "{err}"
+    );
+}
+
+#[test]
+fn download_missing_skips_files_that_are_not_missing() {
+    let body = b"abc".to_vec();
+    let (url, seen) = serve(body.clone());
+    let d = tempfile::tempdir().unwrap();
+    let r = report(d.path(), &body, Some(url), FileState::Present);
+    let mut cache = VerifyCache::default();
+    assert!(download_missing(&[r], &mut cache).is_empty());
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn download_missing_records_the_file_in_the_cache() {
+    let body = b"abcdefghij".repeat(10);
+    let (url, _) = serve(body.clone());
+    let d = tempfile::tempdir().unwrap();
+    let r = report(d.path(), &body, Some(url), FileState::Missing);
+    let mut cache = VerifyCache::default();
+    let out = download_missing(std::slice::from_ref(&r), &mut cache);
+    out[0].1.as_ref().unwrap();
+    let meta = std::fs::metadata(&r.path).unwrap();
+    assert!(cache.is_verified(&r.path, &meta, &r.file.sha256));
 }

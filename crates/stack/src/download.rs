@@ -1,11 +1,12 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
 use crate::StackError;
 use crate::files::{FileReport, FileState};
-use crate::verify::{VerifyCache, hex};
+use crate::verify::{VerifyCache, hex, sha256_file};
 
 #[cfg(unix)]
 pub fn available_space(dir: &Path) -> Option<u64> {
@@ -31,6 +32,21 @@ pub fn check_space(path: &Path, needed: u64, available: Option<u64>) -> Result<(
         }),
         _ => Ok(()),
     }
+}
+
+/// The start offset of a `Content-Range: bytes START-END/TOTAL` header.
+fn content_range_start(resp: &reqwest::blocking::Response) -> Option<u64> {
+    let v = resp
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)?
+        .to_str()
+        .ok()?;
+    v.strip_prefix("bytes ")?
+        .split('-')
+        .next()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 pub fn download_file(
@@ -65,20 +81,58 @@ pub fn download_file(
             std::fs::remove_file(&part).map_err(io(&part))?;
             have = 0;
         }
-        check_space(dest, total - have, space(dir))?;
+        if have == total && have > 0 {
+            // Complete already (a crash between sync and rename): no request.
+            if sha256_file(&part)? == sha256 {
+                return std::fs::rename(&part, dest).map_err(io(dest));
+            }
+            std::fs::remove_file(&part).map_err(io(&part))?;
+            have = 0;
+        }
     }
     std::fs::create_dir_all(dir).map_err(io(dir))?;
 
-    let mut req = client.get(url);
-    if have > 0 {
-        req = req.header(reqwest::header::RANGE, format!("bytes={have}-"));
-    }
-    let mut resp = req.send().map_err(|e| dl(e.to_string()))?;
-    let status = resp.status();
-    let resumed = status == reqwest::StatusCode::PARTIAL_CONTENT;
-    if !status.is_success() {
-        return Err(dl(format!("server answered {status}")));
-    }
+    // Each pass either finishes or, having reset `have` to 0, makes a plain
+    // request that none of the restart branches below can trigger again.
+    let (mut resp, resumed) = loop {
+        if let Some(total) = size {
+            check_space(dest, total - have, space(dir))?;
+        }
+        let mut req = client.get(url);
+        if have > 0 {
+            req = req.header(reqwest::header::RANGE, format!("bytes={have}-"));
+        }
+        let resp = req.send().map_err(|e| dl(e.to_string()))?;
+        let status = resp.status();
+        if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE && have > 0 {
+            // The part may already be the whole file.
+            if sha256_file(&part)? == sha256 {
+                return std::fs::rename(&part, dest).map_err(io(dest));
+            }
+            std::fs::remove_file(&part).map_err(io(&part))?;
+            have = 0;
+            continue;
+        }
+        if !status.is_success() {
+            return Err(dl(format!("server answered {status}")));
+        }
+        if status == reqwest::StatusCode::PARTIAL_CONTENT && have > 0 {
+            if content_range_start(&resp) != Some(have) {
+                // Appending here would corrupt the file.
+                std::fs::remove_file(&part).map_err(io(&part))?;
+                have = 0;
+                continue;
+            }
+            break (resp, true);
+        }
+        // 200: the server ignored the range, so the whole file is coming.
+        if let Some(total) = size
+            && have > 0
+        {
+            check_space(dest, total, space(dir))?;
+        }
+        break (resp, false);
+    };
 
     let mut hasher = Sha256::new();
     let mut file = if resumed {
@@ -97,7 +151,6 @@ pub fn download_file(
             .open(&part)
             .map_err(io(&part))?
     } else {
-        // The server ignored the range (or there was none): start over.
         std::fs::File::create(&part).map_err(io(&part))?
     };
     let mut buf = vec![0u8; 1 << 20];
@@ -130,6 +183,7 @@ pub fn download_missing(
 ) -> Vec<(PathBuf, Result<(), StackError>)> {
     let client = reqwest::blocking::Client::builder()
         .timeout(None)
+        .connect_timeout(Duration::from_secs(30))
         .build()
         .expect("an HTTP client builds");
     reports
