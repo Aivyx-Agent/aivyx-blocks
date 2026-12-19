@@ -1,6 +1,8 @@
 # aivyx-models built-in catalog. Facts read from the GGUFs (metadata
 # `<arch>.context_length`, `tokenizer.chat_template`) and `sha256sum` on
-# 2026-12-19; samplers from aivyx's compose files. `map` takes the scale
+# 2026-12-19; samplers and serving tables from aivyx's compose files; sources
+# pinned to the Hugging Face commit whose file matches the sha256 (checked
+# 2026-12-19). `map` takes the scale
 # (off, low, medium, high, max) to a value the template accepts; where the
 # template lacks a level, it rounds up (more reasoning), except `off` on a
 # template that can't turn reasoning off, which takes the lowest value.
@@ -27,15 +29,29 @@ top_p = 0.95
 top_k = 20
 min_p = 0.0
 
+[model.serve.llamacpp]
+image = "ghcr.io/ggml-org/llama.cpp:server-cuda-b13449"
+alias = "qwen4-35b-a3b-ud-q4_k_xl"
+# --moe-cache-fit keeps the hot experts on the GPU and refuses -ngl and -ot.
+flags = ["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--lazy-mode", "on",
+         "--moe-cache-fit", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
+health_retries = 90
+
+[model.serve.strata]
+image = "ghcr.io/niko1221/strata:0.2.33-cuda13"
+env = { FAMILY = "qwen4-35b-a3b", MODEL = "UD-Q4_K_XL" }
+
 [[model.files]]
 name = "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
 sha256 = "df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6"
 size = 24719106144
+source = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
 
 [[model.files]]
 name = "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
 sha256 = "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
 size = 11520258240
+source = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
 
 [[model]]
 id = "qwen3.8-27b-ud-q4_k_xl"
@@ -56,10 +72,19 @@ top_p = 0.95
 top_k = 20
 min_p = 0.0
 
+[model.serve.llamacpp]
+image = "ghcr.io/ggml-org/llama.cpp:server-cuda-b11429"
+alias = "Qwen3.8-27B-UD-Q4_K_XL"
+# MTP heads + n-gram lookup roughly halve the time per token.
+flags = ["-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0",
+         "--spec-type", "draft-mtp,ngram-mod"]
+health_retries = 60
+
 [[model.files]]
 name = "Qwen3.8-27B-UD-Q4_K_XL.gguf"
 sha256 = "3f227079003add2511437e5b1e94812e363385225bf6a9b47b0054a72bc8b01e"
 size = 17559178144
+source = "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4ca720788d1e01f1bff70c033e0d0028fd02e502/Qwen3.8-27B-UD-Q4_K_XL.gguf"
 
 [[model]]
 id = "qwen3.5-9b-q4_k_m"
@@ -69,7 +94,20 @@ served_as = ["Qwen3.5-9B-Q4_K_M", "Qwen3.5-9B-Q4_K_M.gguf"]
 context_max = 262144
 capabilities = ["completion", "tools", "thinking"]
 
+[model.serve.llamacpp]
+image = "ghcr.io/ggml-org/llama.cpp:server-cuda-b11429"
+alias = "Qwen3.5-9B-Q4_K_M"
+flags = ["-ngl", "99"]
+
 [[model.files]]
 name = "Qwen3.5-9B-Q4_K_M.gguf"
 sha256 = "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
 size = 5680522464
+source = "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf"
+
+[[model.files]]
+name = "Qwen3.5-9B-mmproj-F16.gguf"
+role = "mmproj"
+sha256 = "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f"
+size = 918166080
+source = "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-F16.gguf"

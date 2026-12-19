@@ -66,6 +66,7 @@ struct Patch {
     reasoning: Option<Reasoning>,
     samplers: Option<Samplers>,
     files: Option<Vec<ModelFile>>,
+    serve: Option<crate::entry::Serve>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -224,6 +225,9 @@ fn apply(entries: &mut Vec<ModelEntry>, p: Patch) -> Result<(), (String, String)
         if let Some(v) = p.files {
             e.files = v;
         }
+        if let Some(v) = p.serve {
+            e.serve = Some(v);
+        }
         return Ok(());
     }
     let missing: Vec<&str> = [
@@ -248,8 +252,31 @@ fn apply(entries: &mut Vec<ModelEntry>, p: Patch) -> Result<(), (String, String)
         reasoning: p.reasoning,
         samplers: p.samplers,
         files: p.files.unwrap_or_default(),
+        serve: p.serve,
     });
     Ok(())
+}
+
+/// The operator file's path: `$XDG_CONFIG_HOME/aivyx/models.toml` when
+/// `XDG_CONFIG_HOME` is set and absolute, else `$HOME/.config/aivyx/models.toml`.
+/// The same rule pa and coder use.
+pub fn operator_file_from(
+    xdg_config_home: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    let base = match xdg_config_home.map(PathBuf::from) {
+        Some(x) if x.is_absolute() => x,
+        _ => PathBuf::from(home?).join(".config"),
+    };
+    Some(base.join("aivyx").join("models.toml"))
+}
+
+/// [`operator_file_from`] with this process's environment.
+pub fn operator_file() -> Option<PathBuf> {
+    operator_file_from(
+        std::env::var_os("XDG_CONFIG_HOME"),
+        std::env::var_os("HOME"),
+    )
 }
 
 #[cfg(test)]
@@ -435,5 +462,44 @@ context_max = 262144
             err,
             ResolveError::Effort(EffortError::NotSupported { .. })
         ));
+    }
+
+    #[test]
+    fn an_operator_serve_table_replaces_the_built_in_one_whole() {
+        let base =
+            format!("{BASE}\n[model.serve.llamacpp]\nimage = \"old\"\nflags = [\"-fa\", \"on\"]\n");
+        // BASE's last model is `small`; the table above belongs to it.
+        let r = Registry::from_sources(
+            &base,
+            Some((
+                Path::new("/cfg/models.toml"),
+                "[[model]]\nid = \"small\"\n[model.serve.strata]\nimage = \"s\"\n",
+            )),
+        )
+        .unwrap();
+        let serve = r.get("small").unwrap().serve.as_ref().unwrap();
+        assert!(serve.llamacpp.is_none());
+        assert_eq!(serve.strata.as_ref().unwrap().image, "s");
+    }
+
+    #[test]
+    fn the_operator_file_follows_xdg_then_home() {
+        use std::ffi::OsString;
+        let p = |x: Option<&str>, h: Option<&str>| {
+            operator_file_from(x.map(OsString::from), h.map(OsString::from))
+        };
+        assert_eq!(
+            p(Some("/x"), Some("/home/u")),
+            Some(PathBuf::from("/x/aivyx/models.toml"))
+        );
+        assert_eq!(
+            p(Some("rel"), Some("/home/u")),
+            Some(PathBuf::from("/home/u/.config/aivyx/models.toml"))
+        );
+        assert_eq!(
+            p(None, Some("/home/u")),
+            Some(PathBuf::from("/home/u/.config/aivyx/models.toml"))
+        );
+        assert_eq!(p(None, None), None);
     }
 }

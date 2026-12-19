@@ -10,5 +10,10 @@
 mod entry;
 mod registry;
 
-pub use entry::{Capability, EffortError, ModelEntry, ModelFile, Reasoning, SCALE, Samplers};
-pub use registry::{LoadError, Registry, Resolution, ResolveError};
+pub use entry::{
+    Capability, EffortError, FileRole, LlamaCppServe, ModelEntry, ModelFile, Reasoning, SCALE,
+    Samplers, Serve, StrataServe,
+};
+pub use registry::{
+    LoadError, Registry, Resolution, ResolveError, operator_file, operator_file_from,
+};

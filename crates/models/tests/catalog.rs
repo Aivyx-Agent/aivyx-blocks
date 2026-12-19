@@ -65,3 +65,56 @@ fn served_ids_include_the_gguf_file_name() {
         assert!(r.lookup(id).is_some(), "{id}");
     }
 }
+
+use aivyx_models::FileRole;
+
+#[test]
+fn every_catalog_file_has_a_pinned_source_and_a_size() {
+    for e in Registry::builtin().entries() {
+        for f in &e.files {
+            let src = f
+                .source
+                .as_deref()
+                .unwrap_or_else(|| panic!("{}: no source", f.name));
+            assert!(src.starts_with("https://huggingface.co/"), "{src}");
+            assert!(!src.contains("/resolve/main/"), "{src}");
+            assert!(f.size.is_some(), "{}: no size", f.name);
+        }
+    }
+}
+
+#[test]
+fn every_catalog_model_has_a_llamacpp_serving_table() {
+    for e in Registry::builtin().entries() {
+        let serve = e
+            .serve
+            .as_ref()
+            .unwrap_or_else(|| panic!("{}: no serve", e.id));
+        assert!(serve.llamacpp.is_some(), "{}", e.id);
+    }
+}
+
+#[test]
+fn only_qwen4_has_a_strata_table() {
+    let r = Registry::builtin();
+    let with_strata: Vec<&str> = r
+        .entries()
+        .iter()
+        .filter(|e| e.serve.as_ref().is_some_and(|s| s.strata.is_some()))
+        .map(|e| e.id.as_str())
+        .collect();
+    assert_eq!(with_strata, ["qwen4-35b-a3b-ud-q4_k_xl"]);
+}
+
+#[test]
+fn the_9b_lists_its_vision_projector() {
+    let r = Registry::builtin();
+    let m = r.get("qwen3.5-9b-q4_k_m").unwrap();
+    let mmproj: Vec<&str> = m
+        .files
+        .iter()
+        .filter(|f| f.role == Some(FileRole::Mmproj))
+        .map(|f| f.name.as_str())
+        .collect();
+    assert_eq!(mmproj, ["Qwen3.5-9B-mmproj-F16.gguf"]);
+}

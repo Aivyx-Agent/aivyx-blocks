@@ -41,6 +41,9 @@ pub struct ModelEntry {
     /// Deployment half: the model's files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<ModelFile>,
+    /// Deployment half: how each engine serves the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serve: Option<Serve>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,6 +79,55 @@ pub struct ModelFile {
     pub size: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<FileRole>,
+}
+
+/// Deployment half: how each engine serves this model. Engines are a
+/// closed list; `aivyx-stack` knows how to launch each one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Serve {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llamacpp: Option<LlamaCppServe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strata: Option<StrataServe>,
+}
+
+/// llama.cpp's `llama-server`. `aivyx-stack` adds the model path, host,
+/// port, context, `--jinja`, `-np`, the samplers and the projector; these
+/// are the model-specific extras.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LlamaCppServe {
+    pub image: String,
+    /// `--alias`; defaults to the entry's first `served_as`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flags: Vec<String>,
+    /// Healthcheck retries (10 s apart) while the model loads; default 30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health_retries: Option<u32>,
+}
+
+/// Strata. `aivyx-stack` adds MODEL_PATH, CONTEXT, PARALLEL, VISION,
+/// STRATA_UPDATE_CHECK and API_KEY_FILE; these are the model-specific
+/// variables (FAMILY, MODEL).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StrataServe {
+    pub image: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+}
+
+/// What a file is, when it isn't the model's weights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileRole {
+    /// The vision projector (`--mmproj`).
+    Mmproj,
 }
 
 /// A reasoning-effort request the model can't take.
@@ -162,6 +214,17 @@ impl ModelEntry {
                     "file `{}`: sha256 must be 64 hex characters",
                     f.name
                 ));
+            }
+            if let Some(src) = &f.source {
+                if !src.starts_with("https://") {
+                    return Err(format!("file `{}`: source must be an https URL", f.name));
+                }
+                if src.contains("/resolve/main/") {
+                    return Err(format!(
+                        "file `{}`: source must be pinned to a commit, not `main`",
+                        f.name
+                    ));
+                }
             }
         }
         Ok(())
@@ -270,8 +333,96 @@ map = { off = "off", low = "low", medium = "high", high = "high", max = "xhigh" 
             sha256: "abc".into(),
             size: None,
             source: None,
+            role: None,
         });
         let err = m.check().unwrap_err();
         assert!(err.contains("sha256"), "{err}");
+    }
+
+    #[test]
+    fn serve_tables_and_file_roles_parse() {
+        let m: ModelEntry = toml::from_str(
+            r#"
+id = "q"
+family = "f"
+quant = "Q4"
+served_as = ["q"]
+context_max = 8192
+[serve.llamacpp]
+image = "ghcr.io/ggml-org/llama.cpp:server-cuda-b13449"
+alias = "q-alias"
+flags = ["-fa", "on"]
+health_retries = 90
+[serve.strata]
+image = "ghcr.io/niko1221/strata:0.2.33-cuda13"
+env = { FAMILY = "f", MODEL = "Q4" }
+[[files]]
+name = "q.gguf"
+sha256 = "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+[[files]]
+name = "mmproj.gguf"
+role = "mmproj"
+sha256 = "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f"
+"#,
+        )
+        .unwrap();
+        let serve = m.serve.as_ref().unwrap();
+        let l = serve.llamacpp.as_ref().unwrap();
+        assert_eq!(l.alias.as_deref(), Some("q-alias"));
+        assert_eq!(l.flags, ["-fa", "on"]);
+        assert_eq!(l.health_retries, Some(90));
+        assert_eq!(serve.strata.as_ref().unwrap().env["FAMILY"], "f");
+        assert_eq!(m.files[1].role, Some(FileRole::Mmproj));
+        assert_eq!(m.files[0].role, None);
+        assert_eq!(m.check(), Ok(()));
+    }
+
+    #[test]
+    fn an_unknown_engine_or_role_is_refused() {
+        let base =
+            "id = \"q\"\nfamily = \"f\"\nquant = \"Q4\"\nserved_as = [\"q\"]\ncontext_max = 8192\n";
+        let engine = format!("{base}[serve.vllm]\nimage = \"x\"\n");
+        assert!(toml::from_str::<ModelEntry>(&engine).is_err());
+        let role = format!(
+            "{base}[[files]]\nname = \"a\"\nrole = \"draft\"\nsha256 = \"{}\"\n",
+            "0".repeat(64)
+        );
+        assert!(toml::from_str::<ModelEntry>(&role).is_err());
+    }
+
+    fn with_source(source: &str) -> ModelEntry {
+        let mut m = qwen4();
+        m.files.push(ModelFile {
+            name: "a.gguf".into(),
+            sha256: "0".repeat(64),
+            size: None,
+            source: Some(source.into()),
+            role: None,
+        });
+        m
+    }
+
+    #[test]
+    fn check_accepts_a_pinned_https_source() {
+        let m = with_source(
+            "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
+        );
+        assert_eq!(m.check(), Ok(()));
+    }
+
+    #[test]
+    fn check_rejects_a_plain_http_source() {
+        let err = with_source("http://example.org/a.gguf")
+            .check()
+            .unwrap_err();
+        assert!(err.contains("https"), "{err}");
+    }
+
+    #[test]
+    fn check_rejects_a_source_on_a_moving_branch() {
+        let err = with_source("https://huggingface.co/u/r/resolve/main/a.gguf")
+            .check()
+            .unwrap_err();
+        assert!(err.contains("pinned"), "{err}");
     }
 }
