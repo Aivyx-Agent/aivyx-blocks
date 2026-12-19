@@ -122,6 +122,7 @@ fn num(v: f32) -> String {
 
 pub fn render_compose(
     r: &Resolved,
+    // Must be `config.models_dir.compose()` (`${HOME}` for `~`, `$` escaped), never the raw string.
     models_dir_compose: &str,
     models_dir_fs: &Path,
     located: &Located,

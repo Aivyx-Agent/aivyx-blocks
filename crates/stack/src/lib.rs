@@ -6,7 +6,9 @@
 pub mod compose;
 pub mod config;
 pub mod files;
+pub mod generate;
 pub mod resolve;
+pub mod secrets;
 pub mod verify;
 pub mod yaml;
 
