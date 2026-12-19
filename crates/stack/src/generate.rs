@@ -10,6 +10,23 @@ use crate::files::locate;
 use crate::resolve::Resolved;
 use crate::secrets::ensure_secret;
 
+/// Create the generated `coder/` folder (mode 0700) when it does not exist.
+/// An existing folder is left as it is.
+pub fn ensure_coder_dir(dir: &Path) -> Result<(), StackError> {
+    use std::os::unix::fs::DirBuilderExt;
+    if dir.exists() {
+        return Ok(());
+    }
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(|source| StackError::Io {
+            path: dir.to_path_buf(),
+            source,
+        })
+}
+
 /// Fail closed on a target that was not written by aivyx-stack: a missing
 /// file is fine; any read error is an I/O error; a file that does not start
 /// with the generated header is refused unless `force`.
@@ -160,6 +177,9 @@ pub fn generate(
     write_generated(&compose_path, &out.compose, force)?;
     lines.push(format!("wrote {}", compose_path.display()));
     if let Some(cfg) = &out.coder_config {
+        if let Some(dir) = coder_path.parent() {
+            ensure_coder_dir(dir)?;
+        }
         write_generated_mode(&coder_path, cfg, force, 0o600)?;
         lines.push(format!("wrote {}", coder_path.display()));
     }
@@ -325,5 +345,20 @@ mod tests {
         // a rewrite keeps it
         write_generated_mode(&coder, h, false, 0o600).unwrap();
         assert_eq!(mode(&coder), 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn generate_creates_the_coder_folder_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let coder = d.path().join("coder");
+        ensure_coder_dir(&coder).unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&coder), 0o700);
+        // an existing folder keeps its mode
+        std::fs::set_permissions(&coder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ensure_coder_dir(&coder).unwrap();
+        assert_eq!(mode(&coder), 0o755);
     }
 }

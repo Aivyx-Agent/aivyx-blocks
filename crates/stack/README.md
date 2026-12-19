@@ -109,7 +109,9 @@ secret file is never overwritten. No secret is written to `compose.yml` or
 the terminal. The tool writes no secret value of its own to
 `coder/config.toml`, removes `[backend] api_key`, and writes the file
 owner-only (mode 0600) because the other sections of `base_config` are
-copied as they are.
+copied as they are. The generated `coder/` folder (created with mode 0700)
+is mounted whole as coder's config folder, so coder's own log (`aivyx.log`)
+also lands there.
 
 ## Reasoning efforts and paths
 

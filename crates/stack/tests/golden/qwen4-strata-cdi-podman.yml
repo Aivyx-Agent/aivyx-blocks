@@ -81,7 +81,7 @@ services:
     volumes:
       - "./workspace:/workspace"
       - "./coder-home:/home/coder"
-      - "./coder/config.toml:/home/coder/.config-stack/aivyx-coder/config.toml:ro"
+      - "./coder:/home/coder/.config-stack/aivyx-coder"
     secrets:
       - "strata_api_key"
     userns_mode: "keep-id"
