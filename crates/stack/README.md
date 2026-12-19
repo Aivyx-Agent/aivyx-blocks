@@ -1,0 +1,109 @@
+# aivyx-stack
+
+`aivyx-stack` writes the compose stack for one machine: a model server
+(llama.cpp or Strata), aivyx-pa and, if you want it, aivyx-coder, all wired
+to each other. It reads the model facts (launch flags, samplers, context
+limit, reasoning levels, file sizes and hashes) from the `aivyx-models`
+registry, and the machine facts (paths, GPU, ports, choices) from one short
+`stack.toml`. It also checks that the model files are there and correct,
+and downloads the ones that are missing.
+
+It writes plain compose files. You still run `podman compose` or
+`docker compose` yourself. The output uses only what Podman compose, Docker
+compose and the TrueNAS "Install via YAML" installer all accept.
+
+To switch models, change `model =` (and `engine =`) in `stack.toml` and run
+`generate` again.
+
+## Install
+
+```
+cargo install --git https://github.com/Aivyx-Agent/aivyx-blocks --tag v1.2.0 aivyx-stack
+```
+
+## `stack.toml`
+
+Put it in the folder where you want `compose.yml` written. Paths are
+relative to the `stack.toml` file. Values are written literally into the
+compose file, and `~` means your home folder.
+
+```toml
+project = "aivyx"                    # compose project name; keeps the named volumes (default "aivyx")
+model = "qwen4-35b-a3b-ud-q4_k_xl"   # an id from the model registry
+engine = "strata"                    # llamacpp or strata
+context = 65536                      # working context; must not exceed the model's maximum
+models_dir = "~/models"              # where the model files live
+engine_runtime = "podman"            # podman or docker; podman adds userns_mode: keep-id for coder
+server_reasoning_effort = "high"     # optional server-side default; unset keeps the template's own
+
+[gpu]
+cdi = "nvidia.com/gpu=all"           # a CDI device; or use: uuid = "GPU-..." (a deploy.resources reservation)
+
+[ports]                              # the whole section is optional
+bind = "127.0.0.1"                   # host address for published ports (default 127.0.0.1)
+server = 8095                        # publish the model server on this host port (default: not published)
+studio = 7843                        # the Studio's host port (default 7843; 0 means not published)
+
+[strata]                             # required when engine = "strata"
+data = "~/models/strata-state"       # Strata's state folder
+
+[pa]
+image = "ghcr.io/aivyx-agent/aivyx-pa:2.4.0"   # or: build = "../aivyx-pa"
+reasoning_effort = "high"            # low, medium, high, max or off; mapped to what the model takes
+data = "aivyx-pa-data"               # a named volume or a path
+work = "./workspace"                 # mounted at /work
+passphrase_file = "./secrets/aivyx_pa_passphrase"   # the default
+studio_allowed_origins = []          # extra Studio origins, when you need them
+extra_volumes = []                   # more src:dst mounts, written as given
+
+[coder]                              # optional; leave it out for no coder service
+image = "ghcr.io/aivyx-agent/aivyx-coder:2.4.0"     # or: build = "../aivyx-coder"
+reasoning_effort = "high"
+workspace = "./workspace"
+home = "./coder-home"
+base_config = "./coder-home/.config/aivyx-coder/config.toml"   # an existing coder config; its other sections are kept (leave the key out to start fresh)
+```
+
+## Commands
+
+Every command reads `stack.toml` in the current folder, or the file named
+by `--stack <path>`. On any error the exit code is 1 and the message starts
+with `aivyx-stack: `.
+
+- `aivyx-stack check` validates the stack without writing anything. It
+  checks that the model exists and has a serving table for the engine, that
+  `context` fits, that each `reasoning_effort` resolves, and that each model
+  file is present at its recorded size. It prints the resolved settings.
+- `aivyx-stack generate` runs the same checks, then writes `compose.yml`,
+  `coder/config.toml` and any secret file that is missing. Files are written
+  atomically. It refuses to replace a `compose.yml` or coder config that
+  was not written by aivyx-stack unless you pass `--force`. `--stdout`
+  prints the compose file and writes nothing.
+- `aivyx-stack models` checks the model files: size first, then sha256.
+  `--download` fetches the missing files from the registry's `source` URLs
+  (resumable, hashed while it streams, moved into place only when the hash
+  matches). `--full` hashes every file again instead of trusting the cache
+  in `~/.cache/aivyx/stack-verified.toml`.
+
+## Where model files are found
+
+First `<models_dir>/<family>/<quant>/<name>`, then `<models_dir>/<name>`.
+Downloads use the first layout.
+
+## Secrets
+
+Secrets are files, never values in the compose file. `generate` creates
+`secrets/aivyx_pa_passphrase` and, for Strata, `secrets/strata_api_key`:
+32 random bytes, base64, mode 0600, in a folder with mode 0700. An existing
+secret file is never overwritten. No secret is written to `compose.yml`,
+`coder/config.toml` or the terminal.
+
+## Strata
+
+The Strata service gets a healthcheck, and aivyx-pa and aivyx-coder wait
+until it is healthy before they start.
+
+## Licence
+
+Source-available under the Business Source License 1.1. See `LICENSE` in
+the repository root.

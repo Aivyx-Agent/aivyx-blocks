@@ -1,1 +1,175 @@
-fn main() {}
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use aivyx_models::{Registry, operator_file};
+use aivyx_stack::StackError;
+use aivyx_stack::config::{self, Engine};
+use aivyx_stack::files::{FileState, locate, survey};
+use aivyx_stack::generate::{build_outputs, generate};
+use aivyx_stack::resolve::resolve;
+use aivyx_stack::verify::{VerifyCache, cache_file_from, verify};
+use clap::{Parser, Subcommand};
+
+/// Writes the local Aivyx compose stack from the model registry, and
+/// checks and downloads model files.
+#[derive(Parser)]
+#[command(name = "aivyx-stack", version)]
+struct Cli {
+    /// The stack file.
+    #[arg(long, default_value = "stack.toml")]
+    stack: PathBuf,
+    #[command(subcommand)]
+    command: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Validate the stack file, the registry entry and the model files.
+    Check,
+    /// Write compose.yml, coder/config.toml and any missing secret files.
+    Generate {
+        /// Replace a compose.yml or coder config not written by aivyx-stack.
+        #[arg(long)]
+        force: bool,
+        /// Print the compose file instead of writing anything.
+        #[arg(long)]
+        stdout: bool,
+    },
+    /// Check the model files' sizes and sha256s.
+    Models {
+        /// Download missing files from their registry source.
+        #[arg(long)]
+        download: bool,
+        /// Hash every file again, ignoring the verify cache.
+        #[arg(long)]
+        full: bool,
+    },
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("aivyx-stack: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<(), StackError> {
+    let (cfg, base) = config::load(&cli.stack)?;
+    let registry = Registry::load(operator_file().as_deref())?;
+    let r = resolve(&cfg, &registry, &cli.stack)?;
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = home.as_deref();
+    let name = cli
+        .stack
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("stack.toml")
+        .to_string();
+    let models_fs = cfg.models_dir.fs(&base, home);
+    match cli.command {
+        Cmd::Check => {
+            let located = locate(&models_fs, r.entry)?;
+            println!("model:   {} (served as `{}`)", r.entry.id, r.served_id);
+            println!("engine:  {} ({})", cfg.engine.name(), image(&r));
+            println!("context: {} of {}", cfg.context, r.entry.context_max);
+            println!("files:   {}", located.dir.display());
+            let show = |label: &str, req: Option<&String>, got: &Option<String>| {
+                if let (Some(req), Some(got)) = (req, got) {
+                    println!("{label} effort: {req} -> {got}");
+                }
+            };
+            show(
+                "server",
+                cfg.server_reasoning_effort.as_ref(),
+                &r.server_effort,
+            );
+            show("pa", cfg.pa.reasoning_effort.as_ref(), &r.pa_effort);
+            show(
+                "coder",
+                cfg.coder.as_ref().and_then(|c| c.reasoning_effort.as_ref()),
+                &r.coder_effort,
+            );
+            Ok(())
+        }
+        Cmd::Generate { stdout: true, .. } => {
+            print!("{}", build_outputs(&r, &base, home, &name)?.compose);
+            Ok(())
+        }
+        Cmd::Generate {
+            force,
+            stdout: false,
+        } => {
+            for line in generate(&r, &base, home, &name, force)? {
+                println!("{line}");
+            }
+            Ok(())
+        }
+        Cmd::Models { download, full } => models(&r, &models_fs, download, full),
+    }
+}
+
+fn image(r: &aivyx_stack::resolve::Resolved) -> String {
+    let serve = r.entry.serve.as_ref().expect("resolved");
+    match r.config.engine {
+        Engine::LlamaCpp => serve.llamacpp.as_ref().map(|l| l.image.clone()),
+        Engine::Strata => serve.strata.as_ref().map(|s| s.image.clone()),
+    }
+    .unwrap_or_default()
+}
+
+fn models(
+    r: &aivyx_stack::resolve::Resolved,
+    models_fs: &Path,
+    download: bool,
+    full: bool,
+) -> Result<(), StackError> {
+    let cache_path = cache_file_from(std::env::var_os("XDG_CACHE_HOME"), std::env::var_os("HOME"));
+    let mut cache = cache_path
+        .as_deref()
+        .map(VerifyCache::load)
+        .unwrap_or_default();
+    let mut failed = false;
+    if download {
+        let reports = survey(models_fs, r.entry);
+        for (path, res) in aivyx_stack::download::download_missing(&reports, &mut cache) {
+            match res {
+                Ok(()) => println!("downloaded {}", path.display()),
+                Err(e) => {
+                    eprintln!("aivyx-stack: {e}");
+                    failed = true;
+                }
+            }
+        }
+    }
+    let reports = survey(models_fs, r.entry);
+    for (path, res) in verify(&reports, &mut cache, full) {
+        match res {
+            Ok(()) => println!("ok       {}", path.display()),
+            Err(e) => {
+                eprintln!("aivyx-stack: {e}");
+                failed = true;
+            }
+        }
+    }
+    if let Some(p) = &cache_path {
+        cache.save(p)?;
+    }
+    let missing = reports
+        .iter()
+        .filter(|r| r.state == FileState::Missing)
+        .count();
+    if failed || missing > 0 {
+        let summary = match (missing, failed) {
+            (0, _) => "  some files failed (see the messages above)".to_string(),
+            (m, true) => format!("  {m} file(s) missing, and some others failed (see above)"),
+            (m, false) => format!("  {m} file(s) missing"),
+        };
+        return Err(StackError::MissingFiles {
+            list: vec![summary],
+        });
+    }
+    Ok(())
+}

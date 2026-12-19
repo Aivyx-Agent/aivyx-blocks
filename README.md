@@ -23,6 +23,7 @@ Source-available under the Business Source License 1.1 (see `LICENSE`).
 | [`crates/route`](crates/route) | `aivyx-route` | Task-aware model routing: capability matching, tiering, discovery |
 | [`crates/secrets`](crates/secrets) | `aivyx-secrets` | Secret handles (`{{secret:NAME}}`) substituted at dispatch and scrubbed from output |
 | [`crates/skills`](crates/skills) | `aivyx-skills` | A default library of `SKILL.md`-format skills |
+| [`crates/stack`](crates/stack) | `aivyx-stack` | Writes the local compose stack from the model registry; checks and downloads model files |
 | [`crates/stencil`](crates/stencil) | `aivyx-stencil` | Grammar-constrained tool calls for local models |
 | [`crates/toolbench`](crates/toolbench) | `toolbench` | A tool-call reliability benchmark for local model servers |
 | [`crates/vision-core`](crates/vision-core) | `aivyx-vision-core` | The generation-provider contract of the vision toolset |

@@ -41,6 +41,7 @@ rules still apply.
 | `aivyx-route` | `crates/route/CLAUDE.md` |
 | `aivyx-secrets` | `crates/secrets/CLAUDE.md` |
 | `aivyx-skills` | `crates/skills/CLAUDE.md` |
+| `aivyx-stack` | `crates/stack/CLAUDE.md` |
 | `aivyx-stencil`, `toolbench` | `docs/repos/toolbench/CLAUDE.md` |
 | `aivyx-vision-core`, `-mold`, `-svg` | `docs/repos/vision/CLAUDE.md` |
 | `aivyx-yubi` | `crates/yubi/CLAUDE.md` |

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+### aivyx-models
+- Per-engine serving tables (`[model.serve.llamacpp]`, `[model.serve.strata]`), a file `role` (`mmproj`) and download `source`s, pinned to a commit, for the three catalog models; the 9B lists its vision projector.
+- `operator_file()` / `operator_file_from()`: the shared `~/.config/aivyx/models.toml` path rule.
+- Clients built on 1.1.x refuse an operator file that uses the new tables; pa and coder take 1.2.0 before their registry release.
+
+### aivyx-stack (new)
+- `aivyx-stack check | generate | models`: writes a machine's compose stack (model server, aivyx-pa, aivyx-coder) from the registry and a `stack.toml`; secret files instead of plain environment values; resumable, sha256-verified downloads.
+- Secrets are files (the Strata API key and pa's passphrase); the Strata service gets a healthcheck that pa and coder wait for.
+
 ## 1.1.1
 
 ### aivyx-kvcache
