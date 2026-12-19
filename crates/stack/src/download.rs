@@ -165,6 +165,17 @@ pub fn download_file(
     file.sync_all().map_err(io(&part))?;
     drop(file);
 
+    if let Some(total) = size {
+        // The server ended the body early. Keep the bytes so the next run
+        // resumes instead of starting over.
+        let got = std::fs::metadata(&part).map_err(io(&part))?.len();
+        if got < total {
+            return Err(dl(format!(
+                "incomplete: {got} of {total} bytes; run `aivyx-stack models --download` again to resume"
+            )));
+        }
+    }
+
     let actual = hex(&hasher.finalize());
     if actual != sha256 {
         let _ = std::fs::remove_file(&part);

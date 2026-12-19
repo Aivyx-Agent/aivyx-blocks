@@ -25,6 +25,8 @@ enum Mode {
     NoContentRange,
     /// Answer 401 to everything.
     Unauthorized,
+    /// Promise the full Content-Length, send only the first N bytes, close.
+    ShortBody(usize),
 }
 
 fn serve(body: Vec<u8>) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
@@ -86,7 +88,11 @@ fn serve_with(body: Vec<u8>, mode: Mode) -> (String, Arc<Mutex<Vec<Option<String
                 payload.len()
             )
             .unwrap();
-            stream.write_all(payload).unwrap();
+            let sent = match mode {
+                Mode::ShortBody(n) => &payload[..n.min(payload.len())],
+                _ => payload,
+            };
+            let _ = stream.write_all(sent);
         }
     });
     (url, seen)
@@ -360,4 +366,49 @@ fn download_missing_records_the_file_in_the_cache() {
     out[0].1.as_ref().unwrap();
     let meta = std::fs::metadata(&r.path).unwrap();
     assert!(cache.is_verified(&r.path, &meta, &r.file.sha256));
+}
+
+#[test]
+fn a_body_the_server_ends_early_keeps_the_part_and_the_next_call_resumes() {
+    let body = b"abcdefghij".repeat(1000);
+    let (url, _) = serve_with(body.clone(), Mode::ShortBody(3000));
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("m.gguf");
+    let part = d.path().join("m.gguf.part");
+    let err = dl(&url, &dest, &body, Some(body.len() as u64))
+        .unwrap_err()
+        .to_string();
+    // Whether reqwest reports the early close as a read error or as EOF,
+    // the bytes received stay on disk.
+    assert!(!dest.exists());
+    let kept = std::fs::read(&part).expect("the .part is kept");
+    assert_eq!(kept, &body[..kept.len()]);
+    assert!(kept.len() < body.len(), "{err}");
+    eprintln!("kept {} bytes: {err}", kept.len());
+
+    let (url2, seen) = serve(body.clone());
+    dl(&url2, &dest, &body, Some(body.len() as u64)).unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), body);
+    assert!(!part.exists());
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        [Some(kept.len().to_string())]
+    );
+}
+
+#[test]
+fn a_clean_eof_short_of_the_size_says_incomplete_and_how_to_resume() {
+    // The registry says 1000 bytes; the server serves 600 and ends the body
+    // cleanly (a matching Content-Length), so reading ends in EOF.
+    let full = b"abcdefghij".repeat(100);
+    let short = full[..600].to_vec();
+    let (url, _) = serve(short.clone());
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("m.gguf");
+    let err = dl(&url, &dest, &full, Some(1000)).unwrap_err().to_string();
+    assert!(err.contains("incomplete"), "{err}");
+    assert!(err.contains("resume"), "{err}");
+    assert!(err.contains("600 of 1000 bytes"), "{err}");
+    assert_eq!(std::fs::read(d.path().join("m.gguf.part")).unwrap(), short);
+    assert!(!dest.exists());
 }

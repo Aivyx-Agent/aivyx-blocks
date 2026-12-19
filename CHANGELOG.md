@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### aivyx-stack
+- A download the server ends early keeps its `.part`, so the next `models --download` resumes it (it was deleted and started over).
+
 ## 1.2.0
 
 ### aivyx-models
