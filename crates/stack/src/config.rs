@@ -85,7 +85,8 @@ pub struct Ports {
     pub bind: String,
     /// The model server's host port; none means not published.
     pub server: Option<u16>,
-    /// The Studio's host port; none means not published.
+    /// The Studio's host port; default 7843, 0 means not published.
+    #[serde(default = "default_studio", deserialize_with = "studio_port")]
     pub studio: Option<u16>,
 }
 
@@ -93,12 +94,21 @@ fn default_bind() -> String {
     "127.0.0.1".into()
 }
 
+fn default_studio() -> Option<u16> {
+    Some(7843)
+}
+
+/// `studio = 0` in `stack.toml` means the Studio is not published.
+fn studio_port<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u16>, D::Error> {
+    u16::deserialize(d).map(|port| (port != 0).then_some(port))
+}
+
 impl Default for Ports {
     fn default() -> Self {
         Ports {
             bind: default_bind(),
             server: None,
-            studio: Some(7843),
+            studio: default_studio(),
         }
     }
 }
@@ -402,6 +412,31 @@ base_config = "./coder-home/.config/aivyx-coder/config.toml"
             .to_string();
         assert!(err.starts_with("/s/stack.toml"), "{err}");
         assert!(err.contains("modle"), "{err}");
+    }
+
+    #[test]
+    fn a_ports_section_without_studio_still_publishes_the_studio() {
+        let text = FULL.replace(
+            "[ports]\nserver = 8095\nstudio = 7843\n",
+            "[ports]\nserver = 8095\n",
+        );
+        let c = parse(&text).unwrap();
+        assert_eq!(c.ports.server, Some(8095));
+        assert_eq!(c.ports.studio, Some(7843));
+    }
+
+    #[test]
+    fn studio_zero_means_not_published() {
+        let text = FULL.replace("studio = 7843", "studio = 0");
+        let c = parse(&text).unwrap();
+        assert_eq!(c.ports.studio, None);
+    }
+
+    #[test]
+    fn a_studio_port_can_be_set() {
+        let text = FULL.replace("studio = 7843", "studio = 8000");
+        let c = parse(&text).unwrap();
+        assert_eq!(c.ports.studio, Some(8000));
     }
 
     #[test]
