@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::config::{Engine, Gpu, ImageSource, Runtime};
@@ -17,11 +18,26 @@ pub fn header(stack_file_name: &str) -> String {
     )
 }
 
-fn s(v: impl Into<String>) -> Node {
+/// Compose expands `$VAR` and `${VAR}` in every string value, so a literal
+/// value has each `$` doubled.
+fn escape(v: &str) -> String {
+    v.replace('$', "$$")
+}
+/// A literal string value: `$` is escaped so compose leaves it alone.
+fn s(v: impl AsRef<str>) -> Node {
+    Node::Str(escape(v.as_ref()))
+}
+/// A string meant to be interpolated by compose, written as is. Only for
+/// text whose `$` is already correct (a `PathSpec::compose()` result plus
+/// constants, or `${UID:-1000}`).
+fn interp(v: impl Into<String>) -> Node {
     Node::Str(v.into())
 }
-fn strs<I: IntoIterator<Item = S>, S: Into<String>>(items: I) -> Node {
+fn strs<I: IntoIterator<Item = S>, S: AsRef<str>>(items: I) -> Node {
     Node::List(items.into_iter().map(|i| s(i)).collect())
+}
+fn interps<I: IntoIterator<Item = S>, S: Into<String>>(items: I) -> Node {
+    Node::List(items.into_iter().map(|i| interp(i)).collect())
 }
 fn map(entries: Vec<(&str, Node)>) -> Node {
     Node::Map(
@@ -31,8 +47,7 @@ fn map(entries: Vec<(&str, Node)>) -> Node {
             .collect(),
     )
 }
-fn env(mut vars: Vec<(String, String)>) -> Node {
-    vars.sort();
+fn env(vars: std::collections::BTreeMap<String, String>) -> Node {
     Node::Map(vars.into_iter().map(|(k, v)| (k, s(v))).collect())
 }
 
@@ -42,7 +57,7 @@ fn image_entries(src: &ImageSource, local_tag: &str) -> Vec<(&'static str, Node)
             (
                 "build",
                 map(vec![
-                    ("context", s(path.compose())),
+                    ("context", interp(path.compose())),
                     ("dockerfile", s("Dockerfile")),
                 ]),
             ),
@@ -92,7 +107,7 @@ fn models_mount(models_dir_compose: &str, models_dir_fs: &Path, located: &Locate
         .dir
         .strip_prefix(models_dir_fs)
         .unwrap_or(Path::new(""));
-    let below = below.to_string_lossy();
+    let below = escape(&below.to_string_lossy());
     let base = models_dir_compose.trim_end_matches('/');
     if below.is_empty() {
         format!("{base}:/models:ro")
@@ -173,9 +188,9 @@ pub fn render_compose(
             srv.push(("command", strs(cmd)));
             let genv = gpu_env(&c.gpu);
             if !genv.is_empty() {
-                srv.push(("environment", env(genv)));
+                srv.push(("environment", env(genv.into_iter().collect())));
             }
-            srv.push(("volumes", strs([mount])));
+            srv.push(("volumes", interps([mount])));
             srv.extend(port(c.ports.server, 8080));
             srv.push((
                 "healthcheck",
@@ -201,13 +216,14 @@ pub fn render_compose(
                 .and_then(|s| s.strata.as_ref())
                 .expect("resolved");
             srv.push(("image", s(table.image.clone())));
-            let mut vars: Vec<(String, String)> = table
+            // the table's variables first, so the generated ones win
+            let mut vars: BTreeMap<String, String> = table
                 .env
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
             vars.extend([
-                ("MODEL_PATH".into(), "/models".into()),
+                ("MODEL_PATH".to_string(), "/models".to_string()),
                 ("CONTEXT".into(), c.context.to_string()),
                 ("PARALLEL".into(), c.parallel.to_string()),
                 ("VISION".into(), "off".into()),
@@ -218,8 +234,18 @@ pub fn render_compose(
             srv.push(("environment", env(vars)));
             srv.push(("secrets", strs(["strata_api_key"])));
             let data = c.strata.as_ref().expect("checked at parse").data.compose();
-            srv.push(("volumes", strs([mount, format!("{data}:/data")])));
+            srv.push(("volumes", interps([mount, format!("{data}:/data")])));
             srv.extend(port(c.ports.server, 8080));
+            srv.push((
+                "healthcheck",
+                map(vec![
+                    ("test", strs(["CMD", "/opt/strata/healthcheck.sh"])),
+                    ("interval", s("10s")),
+                    ("timeout", s("10s")),
+                    ("start_period", s("10m")),
+                    ("retries", Node::Int(30)),
+                ]),
+            ));
             srv.push((
                 "ulimits",
                 map(vec![(
@@ -270,14 +296,14 @@ pub fn render_compose(
             c.pa.studio_allowed_origins.join(","),
         ));
     }
-    pa.push(("environment", env(vars)));
+    pa.push(("environment", env(vars.into_iter().collect())));
     pa.extend(port(c.ports.studio, 7843));
     let mut vols = vec![
-        format!("{}:/root/.aivyx-pa", c.pa.data.compose()),
-        format!("{}:/work", c.pa.work.compose()),
+        interp(format!("{}:/root/.aivyx-pa", c.pa.data.compose())),
+        interp(format!("{}:/work", c.pa.work.compose())),
     ];
-    vols.extend(c.pa.extra_volumes.iter().cloned());
-    pa.push(("volumes", strs(vols)));
+    vols.extend(c.pa.extra_volumes.iter().map(s));
+    pa.push(("volumes", Node::List(vols)));
     let mut pa_secrets = vec!["aivyx_pa_passphrase"];
     if strata {
         pa_secrets.push("strata_api_key");
@@ -294,18 +320,18 @@ pub fn render_compose(
         co.push(("depends_on", depends()));
         co.push(("stdin_open", Node::Bool(true)));
         co.push(("tty", Node::Bool(true)));
-        co.push(("user", s("${UID:-1000}:${GID:-1000}")));
+        co.push(("user", interp("${UID:-1000}:${GID:-1000}")));
         co.push((
             "environment",
-            env(vec![
-                ("HOME".into(), "/home/coder".into()),
+            env(BTreeMap::from([
+                ("HOME".to_string(), "/home/coder".to_string()),
                 ("XDG_CONFIG_HOME".into(), "/home/coder/.config-stack".into()),
-            ]),
+            ])),
         ));
         co.push(("working_dir", s("/workspace")));
         co.push((
             "volumes",
-            strs([
+            interps([
                 format!("{}:/workspace", cd.workspace.compose()),
                 format!("{}:/home/coder", cd.home.compose()),
                 format!(
@@ -332,7 +358,7 @@ pub fn render_compose(
     }
     let mut secrets = vec![(
         "aivyx_pa_passphrase".to_string(),
-        map(vec![("file", s(c.pa.passphrase_file.compose()))]),
+        map(vec![("file", interp(c.pa.passphrase_file.compose()))]),
     )];
     if strata {
         secrets.push((
@@ -522,5 +548,83 @@ reasoning_effort = "medium"
             "{out}"
         );
         assert!(out.contains("command = \"check-site\""), "{out}");
+    }
+
+    const DOLLAR_PATCH: &str = r#"
+[[model]]
+id = "qwen4-35b-a3b-ud-q4_k_xl"
+served_as = ["served$x"]
+[model.serve.llamacpp]
+image = "img:$tag"
+flags = ["--flag", "a$b"]
+[model.serve.strata]
+image = "ghcr.io/niko1221/strata:0.2.33-cuda13"
+env = { FAMILY = "f$x", API_KEY_FILE = "/elsewhere", CONTEXT = "1" }
+"#;
+
+    fn render_patched(text: &str) -> String {
+        let reg = Registry::from_sources(
+            include_str!("../../models/src/catalog.toml"),
+            Some((Path::new("/cfg/models.toml"), DOLLAR_PATCH)),
+        )
+        .unwrap();
+        let c = parse_str(text, Path::new("/s/stack.toml")).unwrap();
+        let r = resolve(&c, &reg, Path::new("/s/stack.toml")).unwrap();
+        render_compose(
+            &r,
+            "${HOME}/models",
+            Path::new("/home/u/models"),
+            &located_qwen4(),
+            "stack.toml",
+        )
+    }
+
+    #[test]
+    fn a_literal_dollar_is_escaped_for_compose() {
+        let out =
+            render_patched(&QWEN4_STRATA.replace("engine = \"strata\"", "engine = \"llamacpp\""));
+        assert!(out.contains("\"a$$b\""), "{out}");
+        assert!(out.contains("\"img:$$tag\""), "{out}");
+        assert!(out.contains("served$$x"), "{out}");
+        let strata = render_patched(QWEN4_STRATA);
+        assert!(strata.contains("FAMILY: \"f$$x\""), "{strata}");
+    }
+
+    #[test]
+    fn config_values_with_a_dollar_are_escaped_and_the_user_line_is_not() {
+        let text = QWEN4_STRATA
+            .replace("[pa]", "[pa]\nextra_volumes = [\"./a$b:/c\"]")
+            .replace(
+                "models_dir = \"~/models\"",
+                "models_dir = \"~/models\"\nproject = \"p$q\"",
+            );
+        let out = render(&text, &located_qwen4());
+        assert!(out.contains("\"./a$$b:/c\""), "{out}");
+        assert!(out.contains("name: \"p$$q\""), "{out}");
+        assert!(out.contains("user: \"${UID:-1000}:${GID:-1000}\""), "{out}");
+    }
+
+    #[test]
+    fn the_generated_strata_env_wins_over_the_table() {
+        let out = render_patched(QWEN4_STRATA);
+        assert_eq!(out.matches("API_KEY_FILE: ").count(), 2, "{out}"); // strata + pa's *_API_KEY_FILE
+        assert_eq!(out.matches("      API_KEY_FILE: ").count(), 1, "{out}");
+        assert!(
+            out.contains("API_KEY_FILE: \"/run/secrets/strata_api_key\""),
+            "{out}"
+        );
+        assert!(!out.contains("/elsewhere"), "{out}");
+        assert!(out.contains("CONTEXT: \"65536\""), "{out}");
+        assert_eq!(out.matches("CONTEXT: ").count(), 1, "{out}");
+    }
+
+    #[test]
+    fn strata_has_an_explicit_healthcheck() {
+        let out = render(QWEN4_STRATA, &located_qwen4());
+        assert!(
+            out.contains("test:\n        - \"CMD\"\n        - \"/opt/strata/healthcheck.sh\"\n"),
+            "{out}"
+        );
+        assert!(out.contains("start_period: \"10m\""), "{out}");
     }
 }

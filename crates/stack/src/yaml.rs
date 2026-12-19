@@ -1,6 +1,8 @@
 //! A small block-style YAML writer for compose files. Every string is
 //! written double-quoted with JSON escapes (valid YAML), so no value can
-//! be misread as a number, boolean, anchor or comment.
+//! be misread as a number, boolean, anchor or comment. That is YAML-level
+//! safety only: compose's own `$VAR` interpolation is the caller's job
+//! (`compose.rs` escapes `$` in literal values).
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Node {

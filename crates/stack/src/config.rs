@@ -12,11 +12,12 @@ use crate::StackError;
 pub struct PathSpec(pub String);
 
 impl PathSpec {
-    /// The form written into compose: compose expands `${HOME}`, not `~`.
+    /// The form written into compose, ready to be interpolated: compose
+    /// expands `${HOME}`, not `~`, and every other `$` is escaped to `$$`.
     pub fn compose(&self) -> String {
         match self.0.strip_prefix('~') {
-            Some(rest) => format!("${{HOME}}{rest}"),
-            None => self.0.clone(),
+            Some(rest) => format!("${{HOME}}{}", rest.replace('$', "$$")),
+            None => self.0.replace('$', "$$"),
         }
     }
 
@@ -450,6 +451,8 @@ base_config = "./coder-home/.config/aivyx-coder/config.toml"
         let r = PathSpec("./workspace".into());
         assert_eq!(r.compose(), "./workspace");
         assert_eq!(r.fs(Path::new("/s"), None), PathBuf::from("/s/./workspace"));
+        assert_eq!(PathSpec("~/a$b".into()).compose(), "${HOME}/a$$b");
+        assert_eq!(PathSpec("./a$b".into()).compose(), "./a$$b");
         assert!(PathSpec("aivyx-pa-data".into()).is_named_volume());
         assert!(!PathSpec("./x".into()).is_named_volume());
     }
