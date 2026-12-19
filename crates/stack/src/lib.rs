@@ -4,7 +4,9 @@
 //! `aivyx-ecosystem/docs/superpowers/specs/2026-12-19-aivyx-stack-design.md`.
 
 pub mod config;
+pub mod files;
 pub mod resolve;
+pub mod verify;
 
 use std::path::PathBuf;
 
