@@ -35,6 +35,9 @@ pub enum StackError {
     Registry(#[from] aivyx_models::LoadError),
     #[error("model files missing or the wrong size:\n{}\nrun `aivyx-stack models --download`", list.join("\n"))]
     MissingFiles { list: Vec<String> },
+    /// A verification outcome with its own wording (no download hint).
+    #[error("{summary}")]
+    Verify { summary: String },
     #[error("{} was not written by aivyx-stack; move it aside or pass --force", path.display())]
     HandKept { path: PathBuf },
     #[error("{}: {source}", path.display())]

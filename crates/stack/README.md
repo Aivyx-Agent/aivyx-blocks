@@ -83,7 +83,15 @@ with `aivyx-stack: `.
   `--download` fetches the missing files from the registry's `source` URLs
   (resumable, hashed while it streams, moved into place only when the hash
   matches). `--full` hashes every file again instead of trusting the cache
-  in `~/.cache/aivyx/stack-verified.toml`.
+  in `$XDG_CACHE_HOME/aivyx/stack-verified.toml` (when absolute, else
+  `~/.cache/aivyx/stack-verified.toml`).
+
+## The operator registry file
+
+Models you add or override yourself go in `$XDG_CONFIG_HOME/aivyx/models.toml`
+when `XDG_CONFIG_HOME` is absolute, else `~/.config/aivyx/models.toml`. The
+file is shared with aivyx-pa and aivyx-coder and is merged over the built-in
+registry.
 
 ## Where model files are found
 

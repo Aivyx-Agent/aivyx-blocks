@@ -129,15 +129,15 @@ pub fn verify(
         .iter()
         .map(|r| {
             let result = match r.state {
-                FileState::Missing => Err(StackError::MissingFiles {
-                    list: vec![format!("  {}: missing", r.file.name)],
+                FileState::Missing => Err(StackError::Verify {
+                    summary: format!("{}: missing", r.file.name),
                 }),
-                FileState::WrongSize { actual } => Err(StackError::MissingFiles {
-                    list: vec![format!(
-                        "  {}: {actual} bytes, expected {}",
+                FileState::WrongSize { actual } => Err(StackError::Verify {
+                    summary: format!(
+                        "{}: {actual} bytes, expected {}",
                         r.path.display(),
                         r.file.size.unwrap_or(0)
-                    )],
+                    ),
                 }),
                 FileState::Present => (|| {
                     let meta = std::fs::metadata(&r.path).map_err(|source| StackError::Io {

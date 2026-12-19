@@ -16,7 +16,7 @@ use clap::{Parser, Subcommand};
 #[command(name = "aivyx-stack", version)]
 struct Cli {
     /// The stack file.
-    #[arg(long, default_value = "stack.toml")]
+    #[arg(long, global = true, default_value = "stack.toml")]
     stack: PathBuf,
     #[command(subcommand)]
     command: Cmd,
@@ -50,7 +50,9 @@ fn main() -> ExitCode {
     match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("aivyx-stack: {e}");
+            for line in e.to_string().lines() {
+                eprintln!("aivyx-stack: {line}");
+            }
             ExitCode::FAILURE
         }
     }
@@ -81,6 +83,26 @@ fn run(cli: Cli) -> Result<(), StackError> {
                     println!("{label} effort: {req} -> {got}");
                 }
             };
+            let serve = r.entry.serve.as_ref().expect("resolved");
+            let flags = match cfg.engine {
+                Engine::LlamaCpp => serve
+                    .llamacpp
+                    .as_ref()
+                    .map(|l| l.flags.join(" "))
+                    .filter(|f| !f.is_empty()),
+                Engine::Strata => serve
+                    .strata
+                    .as_ref()
+                    .map(|s| {
+                        s.env
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .filter(|f| !f.is_empty()),
+            };
+            println!("flags:   {}", flags.unwrap_or_else(|| "(none)".into()));
             show(
                 "server",
                 cfg.server_reasoning_effort.as_ref(),
@@ -132,6 +154,8 @@ fn models(
         .map(VerifyCache::load)
         .unwrap_or_default();
     let mut failed = false;
+    let mut others = false;
+    let mut failed_download = false;
     if download {
         let reports = survey(models_fs, r.entry);
         for (path, res) in aivyx_stack::download::download_missing(&reports, &mut cache) {
@@ -140,35 +164,41 @@ fn models(
                 Err(e) => {
                     eprintln!("aivyx-stack: {e}");
                     failed = true;
+                    failed_download = true;
                 }
             }
         }
     }
     let reports = survey(models_fs, r.entry);
-    for (path, res) in verify(&reports, &mut cache, full) {
+    for ((path, res), report) in verify(&reports, &mut cache, full).into_iter().zip(&reports) {
         match res {
             Ok(()) => println!("ok       {}", path.display()),
             Err(e) => {
                 eprintln!("aivyx-stack: {e}");
                 failed = true;
+                others |= report.state != FileState::Missing;
             }
         }
     }
-    if let Some(p) = &cache_path {
-        cache.save(p)?;
+    if let Some(p) = &cache_path
+        && let Err(e) = cache.save(p)
+    {
+        eprintln!("aivyx-stack: warning: could not save the verify cache: {e}");
     }
     let missing = reports
         .iter()
         .filter(|r| r.state == FileState::Missing)
         .count();
     if failed || missing > 0 {
-        let summary = match (missing, failed) {
-            (0, _) => "  some files failed (see the messages above)".to_string(),
-            (m, true) => format!("  {m} file(s) missing, and some others failed (see above)"),
-            (m, false) => format!("  {m} file(s) missing"),
-        };
-        return Err(StackError::MissingFiles {
-            list: vec![summary],
+        return Err(if missing > 0 && !download && !others && !failed_download {
+            StackError::MissingFiles {
+                list: vec![format!("  {missing} file(s) missing")],
+            }
+        } else {
+            StackError::Verify {
+                summary: "some files are missing or failed verification (see the messages above)"
+                    .into(),
+            }
         });
     }
     Ok(())
