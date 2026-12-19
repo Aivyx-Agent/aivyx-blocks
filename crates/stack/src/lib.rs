@@ -3,10 +3,12 @@
 //! checks and downloads the model files. Spec:
 //! `aivyx-ecosystem/docs/superpowers/specs/2026-12-19-aivyx-stack-design.md`.
 
+pub mod compose;
 pub mod config;
 pub mod files;
 pub mod resolve;
 pub mod verify;
+pub mod yaml;
 
 use std::path::PathBuf;
 
