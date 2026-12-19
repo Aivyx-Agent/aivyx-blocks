@@ -24,6 +24,7 @@ aivyx-recall = { path = "crates/recall" }
 aivyx-route = { path = "crates/route" }
 aivyx-secrets = { path = "crates/secrets" }
 aivyx-skills = { path = "crates/skills" }
+aivyx-stack = { path = "crates/stack" }
 aivyx-stencil = { path = "crates/stencil" }
 aivyx-vision-core = { path = "crates/vision-core" }
 aivyx-vision-mold = { path = "crates/vision-mold" }

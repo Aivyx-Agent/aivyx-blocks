@@ -209,6 +209,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "aivyx-stack"
+version = "1.1.1"
+dependencies = [
+ "aivyx-models",
+ "base64 0.22.1",
+ "clap",
+ "getrandom 0.3.4",
+ "reqwest 0.13.5",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "aivyx-stencil"
 version = "1.1.1"
 dependencies = [
@@ -2384,6 +2402,7 @@ checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
 dependencies = [
  "base64 0.23.1",
  "bytes",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "http",

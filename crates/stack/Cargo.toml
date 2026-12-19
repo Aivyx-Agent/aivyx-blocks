@@ -1,0 +1,31 @@
+[package]
+name = "aivyx-stack"
+description = "Writes the local Aivyx compose stack from the model registry, and checks and downloads model files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "aivyx-stack"
+path = "src/main.rs"
+
+[dependencies]
+aivyx-models = { workspace = true }
+base64 = "0.22"
+clap = { version = "4.6.1", features = ["derive"] }
+getrandom = "0.3"
+reqwest = { version = "0.13.4", default-features = false, features = ["blocking", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+toml = "0.8"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
