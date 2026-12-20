@@ -60,7 +60,8 @@ pub fn merge(
 /// With a registry, each model it serves is then filled: an unset context
 /// window takes the entry's `context_max`, and each capability neither
 /// discovery nor the roster settled takes the entry's answer. Roster denies
-/// still apply last.
+/// still apply last. Entries match by model ID alone, on any endpoint: a
+/// shared endpoint serving a model under the same ID gets the same facts.
 pub fn merge_with_registry(
     config: &RoutingConfig,
     default: &DefaultEndpoint,

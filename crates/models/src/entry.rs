@@ -173,11 +173,21 @@ impl ModelEntry {
         })
     }
 
-    /// The entry's own rules: at least one served ID, a nonzero context,
-    /// and a reasoning map that covers the scale with accepted values.
+    /// The entry's own rules: at least one served ID, none blank or listed
+    /// twice, a nonzero context, and a reasoning map that covers the scale
+    /// with accepted values, mapping a level the template also takes to
+    /// itself (so resolution is idempotent).
     pub(crate) fn check(&self) -> Result<(), String> {
         if self.served_as.is_empty() {
             return Err("`served_as` lists no model IDs".into());
+        }
+        for (i, served) in self.served_as.iter().enumerate() {
+            if served.trim().is_empty() {
+                return Err("`served_as` has a blank model ID".into());
+            }
+            if self.served_as[..i].contains(served) {
+                return Err(format!("`served_as` lists `{served}` twice"));
+            }
         }
         if self.context_max == 0 {
             return Err("`context_max` is 0".into());
@@ -196,6 +206,14 @@ impl ModelEntry {
                     Some(v) if !accepted(v) => {
                         return Err(format!(
                             "reasoning `map.{level}` is `{v}`, which is not in `values`"
+                        ));
+                    }
+                    // A level the template also takes must map to itself, so
+                    // a resolved value resolves to itself again.
+                    Some(v) if accepted(level) && v != level => {
+                        return Err(format!(
+                            "reasoning `map.{level}` is `{v}`, but `{level}` is in `values`, \
+                             so it must map to itself"
                         ));
                     }
                     Some(_) => {}
@@ -328,6 +346,46 @@ map = { off = "off", low = "low", medium = "high", high = "high", max = "xhigh" 
         let mut m = qwen4();
         m.reasoning.as_mut().unwrap().default = "medium".into();
         assert!(m.check().is_err());
+    }
+
+    #[test]
+    fn check_rejects_a_level_that_is_a_value_but_maps_elsewhere() {
+        // `low` is one of the template's values, so sending `low` and
+        // resolving it again must give `low`: it may only map to itself.
+        let mut m = qwen4();
+        m.reasoning
+            .as_mut()
+            .unwrap()
+            .map
+            .insert("low".into(), "high".into());
+        let err = m.check().unwrap_err();
+        assert!(err.contains("`map.low`"), "{err}");
+    }
+
+    #[test]
+    fn resolving_a_resolved_value_again_gives_the_same_value() {
+        let m = qwen4();
+        for level in SCALE {
+            let once = m.reasoning_value(level).unwrap();
+            assert_eq!(m.reasoning_value(&once).unwrap(), once, "{level}");
+        }
+    }
+
+    #[test]
+    fn check_rejects_a_blank_served_id() {
+        let mut m = qwen4();
+        m.served_as.push("  ".into());
+        let err = m.check().unwrap_err();
+        assert!(err.contains("`served_as`"), "{err}");
+    }
+
+    #[test]
+    fn check_rejects_a_served_id_listed_twice() {
+        let mut m = qwen4();
+        m.served_as.push("qwen4-35b-a3b-ud-q4_k_xl".into());
+        let err = m.check().unwrap_err();
+        assert!(err.contains("`qwen4-35b-a3b-ud-q4_k_xl`"), "{err}");
+        assert!(err.contains("twice"), "{err}");
     }
 
     #[test]
