@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.2
+
+### aivyx-models
+- A reasoning `map` must send a scale level the template also takes to itself (`low = "low"` when `low` is in `values`), so resolving an already-resolved value gives the same value.
+- `served_as` refuses a blank model ID and the same ID listed twice in one entry.
+
+### aivyx-route
+- `merge_with_registry` documents that registry facts match by model ID on any endpoint.
+
 ## 1.2.1
 
 ### aivyx-stack
