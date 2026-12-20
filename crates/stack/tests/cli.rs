@@ -8,7 +8,9 @@ use std::process::Command;
 fn bin() -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_aivyx-stack"));
     c.env("XDG_CONFIG_HOME", "/nonexistent-aivyx-test")
-        .env("XDG_CACHE_HOME", "/nonexistent-aivyx-test");
+        .env("XDG_CACHE_HOME", "/nonexistent-aivyx-test")
+        // no podman or docker: the named-volume check finds nothing
+        .env("PATH", "/nonexistent-aivyx-test");
     c
 }
 
@@ -149,6 +151,82 @@ fn generate_stdout_writes_nothing() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("name: \"aivyx\""));
     assert!(!d.path().join("compose.yml").exists());
     assert!(!d.path().join("secrets").exists());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("writes no secret files"), "{err}");
+    assert!(err.contains("./secrets/aivyx_pa_passphrase"), "{err}");
+    assert!(err.contains("./secrets/strata_api_key"), "{err}");
+    assert!(err.contains("relative"), "{err}");
+}
+
+#[test]
+fn generate_stdout_is_quiet_when_the_secret_files_exist_at_absolute_paths() {
+    let d = setup();
+    let pass = d.path().join("abs/pass");
+    let key = d.path().join("abs/key");
+    std::fs::create_dir_all(d.path().join("abs")).unwrap();
+    std::fs::write(&pass, "p").unwrap();
+    std::fs::write(&key, "k").unwrap();
+    let stack = d.path().join("stack.toml");
+    let text = std::fs::read_to_string(&stack)
+        .unwrap()
+        .replace(
+            "data = \"./strata-state\"",
+            &format!(
+                "data = \"./strata-state\"\nkey_file = \"{}\"",
+                key.display()
+            ),
+        )
+        .replace(
+            "[pa]\n",
+            &format!("[pa]\npassphrase_file = \"{}\"\n", pass.display()),
+        );
+    std::fs::write(&stack, text).unwrap();
+    let out = bin()
+        .arg("--stack")
+        .arg(&stack)
+        .args(["generate", "--stdout"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    let compose = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        compose.contains(&format!("file: \"{}\"", key.display())),
+        "{compose}"
+    );
+}
+
+#[test]
+fn generate_warns_on_stderr_when_a_new_passphrase_meets_existing_pa_data() {
+    let d = setup();
+    let stack = d.path().join("stack.toml");
+    let text = std::fs::read_to_string(&stack)
+        .unwrap()
+        .replace("[pa]\n", "[pa]\ndata = \"./pa-data\"\n");
+    std::fs::write(&stack, text).unwrap();
+    std::fs::create_dir_all(d.path().join("pa-data")).unwrap();
+    std::fs::write(d.path().join("pa-data/store"), "x").unwrap();
+    let out = bin()
+        .arg("--stack")
+        .arg(&stack)
+        .arg("generate")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("aivyx-stack: warning: created a new pa passphrase"),
+        "{err}"
+    );
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("warning"));
 }
 
 #[test]

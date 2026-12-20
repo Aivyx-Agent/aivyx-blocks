@@ -81,8 +81,9 @@ pub enum Gpu {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ports {
-    /// Host address the Studio port is published on; default 127.0.0.1. The
-    /// model server's port, when set, is always 127.0.0.1.
+    /// Host address the Studio port is published on: an IPv4 or IPv6
+    /// address, or `all` (every address, both families); default
+    /// 127.0.0.1. The model server's port, when set, is always 127.0.0.1.
     #[serde(default = "default_bind")]
     pub bind: String,
     /// The model server's host port; none means not published.
@@ -120,6 +121,17 @@ impl Default for Ports {
 pub struct StrataSettings {
     /// Strata's state folder (`/data`).
     pub data: PathSpec,
+    /// The API key file; default `./secrets/strata_api_key`, which
+    /// `generate` creates when missing.
+    pub key_file: Option<PathSpec>,
+}
+
+impl StrataSettings {
+    pub fn key_file(&self) -> PathSpec {
+        self.key_file
+            .clone()
+            .unwrap_or_else(|| PathSpec("./secrets/strata_api_key".into()))
+    }
 }
 
 /// Where a service's image comes from: a local build or a published tag.
@@ -256,6 +268,23 @@ pub fn parse_str(text: &str, path: &Path) -> Result<StackConfig, StackError> {
         (None, Some(u)) => Gpu::Uuid(u),
         _ => return Err(invalid("gpu", "set exactly one of `cdi` and `uuid`")),
     };
+    if let Some(p) = &raw.ports {
+        let ok = p.bind == "all" || p.bind.parse::<std::net::IpAddr>().is_ok();
+        if !ok {
+            return Err(invalid(
+                "ports.bind",
+                "must be an IP address (127.0.0.1, 0.0.0.0, ::1, ::) or `all`",
+            ));
+        }
+    }
+    if let Some(k) = raw.strata.as_ref().and_then(|s| s.key_file.as_ref())
+        && k.is_named_volume()
+    {
+        return Err(invalid(
+            "strata.key_file",
+            "must be a path (`./…`, `/…` or `~/…`)",
+        ));
+    }
     if raw.engine == Engine::Strata && raw.strata.is_none() {
         return Err(invalid(
             "strata.data",
@@ -456,5 +485,41 @@ base_config = "./coder-home/.config/aivyx-coder/config.toml"
         assert_eq!(PathSpec("./a$b".into()).compose(), "./a$$b");
         assert!(PathSpec("aivyx-pa-data".into()).is_named_volume());
         assert!(!PathSpec("./x".into()).is_named_volume());
+    }
+
+    #[test]
+    fn bind_takes_an_ip_address_or_all() {
+        for ok in ["127.0.0.1", "0.0.0.0", "::1", "::", "all"] {
+            let text = FULL.replace("[ports]", &format!("[ports]\nbind = \"{ok}\""));
+            assert_eq!(parse(&text).unwrap().ports.bind, ok);
+        }
+        for bad in ["localhost", "[::1]", "", "0.0.0.0:80"] {
+            let text = FULL.replace("[ports]", &format!("[ports]\nbind = \"{bad}\""));
+            let err = parse(&text).unwrap_err().to_string();
+            assert!(err.contains("ports.bind"), "{bad}: {err}");
+        }
+    }
+
+    #[test]
+    fn the_strata_key_file_defaults_to_the_secrets_folder_and_must_be_a_path() {
+        let c = parse(FULL).unwrap();
+        assert_eq!(
+            c.strata.as_ref().unwrap().key_file(),
+            PathSpec("./secrets/strata_api_key".into())
+        );
+        let text = FULL.replace(
+            "data = \"~/models/strata-qwen4\"",
+            "data = \"~/models/strata-qwen4\"\nkey_file = \"/mnt/apps/secrets/strata\"",
+        );
+        assert_eq!(
+            parse(&text).unwrap().strata.unwrap().key_file(),
+            PathSpec("/mnt/apps/secrets/strata".into())
+        );
+        let text = FULL.replace(
+            "data = \"~/models/strata-qwen4\"",
+            "data = \"~/models/strata-qwen4\"\nkey_file = \"strata_key\"",
+        );
+        let err = parse(&text).unwrap_err().to_string();
+        assert!(err.contains("strata.key_file"), "{err}");
     }
 }

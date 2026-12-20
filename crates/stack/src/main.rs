@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use aivyx_models::{Registry, operator_file};
 use aivyx_stack::StackError;
-use aivyx_stack::config::{self, Engine};
+use aivyx_stack::config::{self, Engine, PathSpec, Runtime};
 use aivyx_stack::files::{FileState, locate, survey};
 use aivyx_stack::generate::{build_outputs, generate};
 use aivyx_stack::resolve::resolve;
@@ -118,14 +118,21 @@ fn run(cli: Cli) -> Result<(), StackError> {
         }
         Cmd::Generate { stdout: true, .. } => {
             print!("{}", build_outputs(&r, &base, home, &name)?.compose);
+            stdout_secret_notes(r.config, &base, home);
             Ok(())
         }
         Cmd::Generate {
             force,
             stdout: false,
         } => {
-            for line in generate(&r, &base, home, &name, force)? {
-                println!("{line}");
+            let runtime = r.config.runtime;
+            let exists = move |v: &str| volume_exists(runtime, v);
+            for line in generate(&r, &base, home, &name, force, &exists)? {
+                if line.starts_with("warning: ") {
+                    eprintln!("aivyx-stack: {line}");
+                } else {
+                    println!("{line}");
+                }
             }
             Ok(())
         }
@@ -202,4 +209,46 @@ fn models(
         });
     }
     Ok(())
+}
+
+/// `--stdout` writes no secret files: name the ones still missing, and say
+/// that relative paths resolve wherever compose runs.
+fn stdout_secret_notes(c: &config::StackConfig, base: &Path, home: Option<&Path>) {
+    let mut files: Vec<PathSpec> = vec![c.pa.passphrase_file.clone()];
+    if let Some(st) = c.strata.as_ref().filter(|_| c.engine == Engine::Strata) {
+        files.push(st.key_file());
+    }
+    let missing: Vec<&PathSpec> = files
+        .iter()
+        .filter(|f| !f.fs(base, home).exists())
+        .collect();
+    if !missing.is_empty() {
+        let names: Vec<&str> = missing.iter().map(|f| f.0.as_str()).collect();
+        eprintln!(
+            "aivyx-stack: --stdout writes no secret files; create these yourself: {}",
+            names.join(", ")
+        );
+    }
+    if files.iter().any(|f| f.0.starts_with('.')) {
+        eprintln!(
+            "aivyx-stack: relative secret paths resolve against the folder compose runs in; \
+             use absolute paths when another tool (such as TrueNAS) runs this file"
+        );
+    }
+}
+
+/// Whether the container engine has this named volume. No engine on PATH,
+/// or any error, counts as no.
+fn volume_exists(runtime: Runtime, volume: &str) -> bool {
+    let program = match runtime {
+        Runtime::Podman => "podman",
+        Runtime::Docker => "docker",
+    };
+    std::process::Command::new(program)
+        .args(["volume", "inspect", volume])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }

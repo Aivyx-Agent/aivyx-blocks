@@ -40,12 +40,13 @@ server_reasoning_effort = "high"     # optional server-side default; unset keeps
 cdi = "nvidia.com/gpu=all"           # a CDI device; or use: uuid = "GPU-..." (a deploy.resources reservation)
 
 [ports]                              # the whole section is optional
-bind = "127.0.0.1"                   # host address the Studio is published on (default 127.0.0.1); the model server's port, when set, is always 127.0.0.1
+bind = "127.0.0.1"                   # host address the Studio is published on: an IPv4 or IPv6 address, or "all" for every address in both families (default 127.0.0.1); the model server's port, when set, is always 127.0.0.1
 server = 8095                        # publish the model server on this host port (default: not published)
 studio = 7843                        # the Studio's host port (default 7843; 0 means not published)
 
 [strata]                             # required when engine = "strata"
 data = "~/models/strata-state"       # Strata's state folder
+key_file = "./secrets/strata_api_key"   # the API key file (the default); a path, never a named volume
 
 [pa]
 image = "ghcr.io/aivyx-agent/aivyx-pa:2.4.0"   # or: build = "../aivyx-pa"
@@ -79,8 +80,11 @@ with `aivyx-stack: `.
   atomically. It refuses to replace a `compose.yml` or coder config that
   was not written by aivyx-stack unless you pass `--force`. `--stdout`
   prints the compose file and writes nothing: it writes no secret files
-  either, so create them yourself (`secrets/aivyx_pa_passphrase` and, for
-  Strata, `secrets/strata_api_key`).
+  either, so create them yourself. It names on stderr each secret file
+  that is missing, and warns when a secret path is relative: compose
+  resolves it against the folder it runs in, so a file pasted into another
+  tool (such as TrueNAS) needs absolute `passphrase_file` and `key_file`
+  paths.
 - `aivyx-stack models` checks the model files: size first, then sha256.
   `--download` fetches the missing files from the registry's `source` URLs
   (resumable, hashed while it streams, moved into place only when the hash
@@ -103,9 +107,15 @@ Downloads use the first layout.
 ## Secrets
 
 Secrets are files, never values in the compose file. `generate` creates
-`secrets/aivyx_pa_passphrase` and, for Strata, `secrets/strata_api_key`:
+`secrets/aivyx_pa_passphrase` and, for Strata, `secrets/strata_api_key`
+(or the files `passphrase_file` and `key_file` name):
 32 random bytes, base64, mode 0600, in a folder with mode 0700. An existing
-secret file is never overwritten. No secret is written to `compose.yml` or
+secret file is never overwritten. When `generate` creates a new pa
+passphrase while pa's data is already there (a folder with files in it, or
+a named volume the container engine already has), it warns on stderr: pa
+cannot open existing data with a new passphrase, so a stack that replaces
+an older setup should point `passphrase_file` at that setup's passphrase.
+No secret is written to `compose.yml` or
 the terminal. The tool writes no secret value of its own to
 `coder/config.toml`, removes `[backend] api_key`, and writes the file
 owner-only (mode 0600) because the other sections of `base_config` are

@@ -2,9 +2,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::StackError;
-use crate::compose::{
-    CODER_CONFIG_PATH, HEADER_PREFIX, STRATA_KEY_FILE, render_coder_config, render_compose,
-};
+use crate::compose::{CODER_CONFIG_PATH, HEADER_PREFIX, render_coder_config, render_compose};
 use crate::config::{Engine, PathSpec};
 use crate::files::locate;
 use crate::resolve::Resolved;
@@ -157,12 +155,18 @@ pub fn build_outputs(
 
 /// Write the generated files and create missing secrets. Returns the lines to
 /// print (paths only, never a secret value).
+///
+/// `volume_exists` answers whether a named volume (its compose name,
+/// `<project>_<volume>`) already exists; it is asked only when a new pa
+/// passphrase was just created and pa's data is a named volume. Lines that
+/// start with `warning: ` belong on stderr.
 pub fn generate(
     r: &Resolved,
     base: &Path,
     home: Option<&Path>,
     stack_file_name: &str,
     force: bool,
+    volume_exists: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<String>, StackError> {
     let out = build_outputs(r, base, home, stack_file_name)?;
     let mut lines = Vec::new();
@@ -184,16 +188,46 @@ pub fn generate(
         lines.push(format!("wrote {}", coder_path.display()));
     }
     let mut secrets: Vec<PathSpec> = vec![r.config.pa.passphrase_file.clone()];
-    if r.config.engine == Engine::Strata {
-        secrets.push(PathSpec(STRATA_KEY_FILE.into()));
+    if let Some(st) = r
+        .config
+        .strata
+        .as_ref()
+        .filter(|_| r.config.engine == Engine::Strata)
+    {
+        secrets.push(st.key_file());
     }
-    for s in secrets {
+    for (i, s) in secrets.into_iter().enumerate() {
         let p = s.fs(base, home);
         if ensure_secret(&p)? {
             lines.push(format!("created secret {}", p.display()));
+            if i == 0 && pa_data_exists(r, base, home, volume_exists) {
+                lines.push(format!(
+                    "warning: created a new pa passphrase at {}, but pa's data ({}) already \
+                     exists, and pa cannot open it with a new passphrase. If this stack \
+                     replaces an older setup, point [pa] passphrase_file at that setup's \
+                     passphrase file and delete the new one.",
+                    p.display(),
+                    r.config.pa.data.0
+                ));
+            }
         }
     }
     Ok(lines)
+}
+
+/// Whether pa's data is already there: a folder with something in it, or
+/// a named volume that exists.
+fn pa_data_exists(
+    r: &Resolved,
+    base: &Path,
+    home: Option<&Path>,
+    volume_exists: &dyn Fn(&str) -> bool,
+) -> bool {
+    let data = &r.config.pa.data;
+    if data.is_named_volume() {
+        return volume_exists(&format!("{}_{}", r.config.project, data.0));
+    }
+    std::fs::read_dir(data.fs(base, home)).is_ok_and(|mut d| d.next().is_some())
 }
 
 #[cfg(test)]
@@ -325,7 +359,7 @@ mod tests {
         let cfg = base.join(CODER_CONFIG_PATH);
         std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
         std::fs::write(&cfg, "mine = true\n").unwrap();
-        let err = generate(&r, base, None, "stack.toml", false).unwrap_err();
+        let err = generate(&r, base, None, "stack.toml", false, &|_| false).unwrap_err();
         assert!(matches!(err, StackError::HandKept { .. }), "{err}");
         assert!(!base.join("compose.yml").exists(), "compose.yml untouched");
         assert!(!base.join("secrets/passphrase").exists());
@@ -360,5 +394,89 @@ mod tests {
         std::fs::set_permissions(&coder, std::fs::Permissions::from_mode(0o755)).unwrap();
         ensure_coder_dir(&coder).unwrap();
         assert_eq!(mode(&coder), 0o755);
+    }
+
+    /// A 9B llama.cpp stack in `base` (sparse model files), with `pa`
+    /// lines added to its `[pa]` table.
+    fn nine_b(base: &Path, pa: &str) -> crate::config::StackConfig {
+        use std::fs::File;
+        let models = base.join("models");
+        std::fs::create_dir_all(&models).unwrap();
+        File::create(models.join("Qwen3.5-9B-Q4_K_M.gguf"))
+            .unwrap()
+            .set_len(5_680_522_464)
+            .unwrap();
+        File::create(models.join("Qwen3.5-9B-mmproj-F16.gguf"))
+            .unwrap()
+            .set_len(918_166_080)
+            .unwrap();
+        let text = format!(
+            "model = \"qwen3.5-9b-q4_k_m\"\nengine = \"llamacpp\"\ncontext = 32768\nmodels_dir = \"{}\"\nengine_runtime = \"podman\"\n[gpu]\ncdi = \"nvidia.com/gpu=all\"\n[pa]\nbuild = \"../aivyx-pa\"\n{pa}\n",
+            models.display()
+        );
+        crate::config::parse_str(&text, &base.join("stack.toml")).unwrap()
+    }
+
+    fn warnings(lines: &[String]) -> Vec<&String> {
+        lines
+            .iter()
+            .filter(|l| l.starts_with("warning: "))
+            .collect()
+    }
+
+    #[test]
+    fn a_new_passphrase_beside_existing_pa_data_is_a_warning() {
+        let reg = aivyx_models::Registry::builtin();
+        let d = tempfile::tempdir().unwrap();
+        let base = d.path();
+        std::fs::create_dir_all(base.join("pa-data")).unwrap();
+        std::fs::write(base.join("pa-data/store.db"), "x").unwrap();
+        let c = nine_b(base, "data = \"./pa-data\"");
+        let r = crate::resolve::resolve(&c, &reg, &base.join("stack.toml")).unwrap();
+        let lines = generate(&r, base, None, "stack.toml", false, &|_| false).unwrap();
+        let w = warnings(&lines);
+        assert_eq!(w.len(), 1, "{lines:?}");
+        assert!(w[0].contains("new pa passphrase"), "{}", w[0]);
+        assert!(w[0].contains("passphrase_file"), "{}", w[0]);
+        // the passphrase now exists: a second run creates nothing, warns nothing
+        let lines = generate(&r, base, None, "stack.toml", false, &|_| false).unwrap();
+        assert!(warnings(&lines).is_empty(), "{lines:?}");
+    }
+
+    #[test]
+    fn a_new_passphrase_beside_an_existing_named_volume_is_a_warning() {
+        let reg = aivyx_models::Registry::builtin();
+        let d = tempfile::tempdir().unwrap();
+        let base = d.path();
+        let c = nine_b(base, "");
+        let r = crate::resolve::resolve(&c, &reg, &base.join("stack.toml")).unwrap();
+        let asked = std::cell::RefCell::new(Vec::new());
+        let lines = generate(&r, base, None, "stack.toml", false, &|v| {
+            asked.borrow_mut().push(v.to_string());
+            true
+        })
+        .unwrap();
+        assert_eq!(asked.into_inner(), ["aivyx_aivyx-pa-data"]);
+        assert_eq!(warnings(&lines).len(), 1, "{lines:?}");
+    }
+
+    #[test]
+    fn a_new_passphrase_for_a_new_store_is_not_a_warning() {
+        let reg = aivyx_models::Registry::builtin();
+        for data in ["", "data = \"./pa-data\""] {
+            let d = tempfile::tempdir().unwrap();
+            let base = d.path();
+            if !data.is_empty() {
+                std::fs::create_dir_all(base.join("pa-data")).unwrap(); // empty
+            }
+            let c = nine_b(base, data);
+            let r = crate::resolve::resolve(&c, &reg, &base.join("stack.toml")).unwrap();
+            let lines = generate(&r, base, None, "stack.toml", false, &|_| false).unwrap();
+            assert!(warnings(&lines).is_empty(), "{data}: {lines:?}");
+            assert!(
+                lines.iter().any(|l| l.starts_with("created secret")),
+                "{lines:?}"
+            );
+        }
     }
 }
