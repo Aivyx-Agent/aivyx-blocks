@@ -81,8 +81,9 @@ with `aivyx-stack: `.
   was not written by aivyx-stack unless you pass `--force`. `--stdout`
   prints the compose file and writes nothing: it writes no secret files
   either, so create them yourself. It names on stderr each secret file
-  that is missing, and warns when a secret path is relative: compose
-  resolves it against the folder it runs in, so a file pasted into another
+  that is missing, and warns when a secret path is relative or starts with
+  `~`: compose resolves those against the folder it runs in and the HOME
+  of whoever runs it, so a file pasted into another
   tool (such as TrueNAS) needs absolute `passphrase_file` and `key_file`
   paths.
 - `aivyx-stack models` checks the model files: size first, then sha256.

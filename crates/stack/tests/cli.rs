@@ -159,6 +159,39 @@ fn generate_stdout_writes_nothing() {
 }
 
 #[test]
+fn generate_stdout_warns_about_a_home_secret_path_even_when_it_exists() {
+    let d = setup();
+    let home = d.path().join("home");
+    std::fs::create_dir_all(home.join("s")).unwrap();
+    std::fs::write(home.join("s/pass"), "p").unwrap();
+    std::fs::write(home.join("s/key"), "k").unwrap();
+    let stack = d.path().join("stack.toml");
+    let text = std::fs::read_to_string(&stack)
+        .unwrap()
+        .replace(
+            "data = \"./strata-state\"",
+            "data = \"./strata-state\"\nkey_file = \"~/s/key\"",
+        )
+        .replace("[pa]\n", "[pa]\npassphrase_file = \"~/s/pass\"\n");
+    std::fs::write(&stack, text).unwrap();
+    let out = bin()
+        .env("HOME", &home)
+        .arg("--stack")
+        .arg(&stack)
+        .args(["generate", "--stdout"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!err.contains("create these yourself"), "{err}");
+    assert!(err.contains("`~`"), "{err}");
+}
+
+#[test]
 fn generate_stdout_is_quiet_when_the_secret_files_exist_at_absolute_paths() {
     let d = setup();
     let pass = d.path().join("abs/pass");

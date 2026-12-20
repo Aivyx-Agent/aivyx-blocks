@@ -229,10 +229,11 @@ fn stdout_secret_notes(c: &config::StackConfig, base: &Path, home: Option<&Path>
             names.join(", ")
         );
     }
-    if files.iter().any(|f| f.0.starts_with('.')) {
+    if files.iter().any(|f| !f.0.starts_with('/')) {
         eprintln!(
-            "aivyx-stack: relative secret paths resolve against the folder compose runs in; \
-             use absolute paths when another tool (such as TrueNAS) runs this file"
+            "aivyx-stack: a relative secret path resolves against the folder compose runs in, \
+             and `~` against the HOME of whoever runs it; use absolute paths when another \
+             tool (such as TrueNAS) runs this file"
         );
     }
 }

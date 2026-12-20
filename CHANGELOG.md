@@ -6,7 +6,7 @@
 - `[strata] key_file` names the Strata API key file (default `./secrets/strata_api_key`), so a stack run by another tool (such as TrueNAS) can use an absolute path.
 - `[ports] bind` takes an IPv4 or IPv6 address (IPv6 is bracketed in compose) or `all`, which publishes the Studio on every address in both families; anything else is refused.
 - `generate` warns on stderr when it creates a new pa passphrase while pa's data already exists (a folder with files in it, or a named volume the engine has): pa cannot open that data with a new passphrase.
-- `generate --stdout` names on stderr each secret file still missing, and warns when a secret path is relative.
+- `generate --stdout` names on stderr each secret file still missing, and warns when a secret path is relative or starts with `~`.
 
 ### aivyx-models
 - The commit-pin rule for Hugging Face sources matches the host in any case and also covers `hf.co` and `www.`.
