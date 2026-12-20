@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.3
 
 ### aivyx-stack
 - `[strata] key_file` names the Strata API key file (default `./secrets/strata_api_key`), so a stack run by another tool (such as TrueNAS) can use an absolute path.

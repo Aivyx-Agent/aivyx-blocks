@@ -33,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-broker"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "aivyx-kvcache",
  "anyhow",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-checkpoint"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "tempfile",
  "tokio",
@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-confine"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "globset",
  "landlock",
@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-fieldnotes"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "aivyx-injection-guard",
  "aivyx-secrets",
@@ -92,11 +92,11 @@ dependencies = [
 
 [[package]]
 name = "aivyx-injection-guard"
-version = "1.2.2"
+version = "1.2.3"
 
 [[package]]
 name = "aivyx-kvcache"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "async-trait",
  "clap",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-models"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -121,7 +121,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-pack"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "aivyx-secrets",
  "aivyx-yubi",
@@ -141,7 +141,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-playbooks"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "aivyx-secrets",
  "async-trait",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-recall"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "async-trait",
  "fd-lock",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-route"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "aivyx-models",
  "futures-util",
@@ -183,7 +183,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-secrets"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "aho-corasick",
  "async-trait",
@@ -200,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-skills"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "libc",
  "rust-embed",
@@ -210,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-stack"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "aivyx-models",
  "base64 0.22.1",
@@ -228,7 +228,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-stencil"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "jsonschema",
  "serde",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-vision-core"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "async-trait",
  "thiserror 2.0.21",
@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-vision-mold"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "aivyx-route",
  "aivyx-vision-core",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-vision-svg"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "async-trait",
  "svg-hush",
@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "aivyx-yubi"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "card-backend",
  "card-backend-pcsc",
@@ -3215,7 +3215,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "toolbench"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "aivyx-stencil",
  "anyhow",
