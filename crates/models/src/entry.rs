@@ -240,7 +240,13 @@ impl ModelEntry {
                 if !src.starts_with("https://") {
                     return Err(format!("file `{}`: source must be an https URL", f.name));
                 }
-                if let Some(rest) = src.strip_prefix("https://huggingface.co/") {
+                let (host, rest) = src["https://".len()..]
+                    .split_once('/')
+                    .unwrap_or((&src["https://".len()..], ""));
+                let hf = ["huggingface.co", "www.huggingface.co", "hf.co", "www.hf.co"]
+                    .iter()
+                    .any(|h| host.eq_ignore_ascii_case(h));
+                if hf {
                     let pinned = rest.split_once("/resolve/").is_some_and(|(_, tail)| {
                         let rev = tail.split('/').next().unwrap_or("");
                         rev.len() == 40
@@ -526,6 +532,23 @@ sha256 = "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f"
                 .unwrap_err();
             assert!(err.contains("pinned to a commit"), "{tail}: {err}");
         }
+    }
+
+    #[test]
+    fn check_applies_the_pin_rule_to_every_spelling_of_the_huggingface_host() {
+        let pin = "3885219b6810b007914f3a7950a8d1b469d598a5";
+        for host in ["HuggingFace.co", "hf.co", "HF.CO", "www.huggingface.co"] {
+            let err = with_source(&format!("https://{host}/u/r/resolve/main/a.gguf"))
+                .check()
+                .unwrap_err();
+            assert!(err.contains("pinned to a commit"), "{host}: {err}");
+            let ok = with_source(&format!("https://{host}/u/r/resolve/{pin}/a.gguf"));
+            assert_eq!(ok.check(), Ok(()), "{host}");
+        }
+        let err = with_source("https://HUGGINGFACE.CO/u/r/resolve/v1.0/a.gguf")
+            .check()
+            .unwrap_err();
+        assert!(err.contains("pinned to a commit"), "{err}");
     }
 
     #[test]
