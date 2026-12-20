@@ -242,7 +242,7 @@ mod tests {
     fn the_prompt_block_names_secrets_and_where_they_go() {
         assert_eq!(prompt_block(&[]), None);
         let mut b = bind(&["ssh.exec", "kvm.*"]);
-        b.hosts = vec!["192.168.8.201".into()];
+        b.hosts = vec!["192.0.2.201".into()];
         let info = SecretInfo {
             name: "kvm-admin".into(),
             binding: b,
@@ -252,7 +252,7 @@ mod tests {
         let text = prompt_block(&[info]).unwrap();
         assert!(text.contains("{{secret:kvm-admin}}"), "{text}");
         assert!(
-            text.contains("ssh.exec, kvm.*") && text.contains("192.168.8.201"),
+            text.contains("ssh.exec, kvm.*") && text.contains("192.0.2.201"),
             "{text}"
         );
         assert!(

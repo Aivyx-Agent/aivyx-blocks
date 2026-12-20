@@ -64,11 +64,11 @@ force-releases a lease that's exceeded a configured `max_hold` duration.
 ## Task 1: `GpuLock` primitive + unit tests
 
 **Files:**
-- Create: `/home/julian/Projects/Rust/aivyx-broker/src/gpu_lock.rs`
-- Modify: `/home/julian/Projects/Rust/aivyx-broker/src/lib.rs` (add
+- Create: `~/Projects/Rust/aivyx-broker/src/gpu_lock.rs`
+- Modify: `~/Projects/Rust/aivyx-broker/src/lib.rs` (add
   `pub mod gpu_lock;` and re-export `GpuLock`/`GpuLockError`/`LeaseId`
   alongside the existing `Scheduler`/`SchedulerError` re-exports)
-- Modify: `/home/julian/Projects/Rust/aivyx-broker/Cargo.toml` (add a
+- Modify: `~/Projects/Rust/aivyx-broker/Cargo.toml` (add a
   `uuid` dependency with the `v4` feature — check whether any sibling
   Aivyx repo already pins a specific `uuid` version, e.g. `aivyx-pa`'s
   webhook-secret generation from the 2026-09-16 security-audit-fixes work
@@ -223,7 +223,7 @@ async fn reap_expired_wakes_a_queued_waiter() {
 - [ ] **Step 2: Run to verify they fail**
 
 ```bash
-cd /home/julian/Projects/Rust/aivyx-broker
+cd ~/Projects/Rust/aivyx-broker
 cargo test gpu_lock -- --nocapture
 ```
 
@@ -403,7 +403,7 @@ existing `uuid` dependency in *this* repo to conflict with.)
 - [ ] **Step 4: Run to verify they pass**
 
 ```bash
-cd /home/julian/Projects/Rust/aivyx-broker
+cd ~/Projects/Rust/aivyx-broker
 cargo test gpu_lock -- --nocapture
 ```
 
@@ -439,7 +439,7 @@ explicit reap path)."
 ## Task 2: `POST /gpu-lock/acquire` / `POST /gpu-lock/release` routes
 
 **Files:**
-- Modify: `/home/julian/Projects/Rust/aivyx-broker/src/server.rs`
+- Modify: `~/Projects/Rust/aivyx-broker/src/server.rs`
 
 **Interfaces:**
 - Consumes: `crate::gpu_lock::{GpuLock, GpuLockError, LeaseId}` (Task 1).
@@ -564,7 +564,7 @@ async fn gpu_lock_release_with_a_malformed_lease_id_is_a_clear_400_not_a_panic()
 - [ ] **Step 2: Run to verify they fail**
 
 ```bash
-cd /home/julian/Projects/Rust/aivyx-broker
+cd ~/Projects/Rust/aivyx-broker
 cargo test gpu_lock -- --nocapture
 ```
 
@@ -672,7 +672,7 @@ two new fields — a `GpuLock::new(Duration::from_secs(600))` and a
 - [ ] **Step 4: Run to verify they pass**
 
 ```bash
-cd /home/julian/Projects/Rust/aivyx-broker
+cd ~/Projects/Rust/aivyx-broker
 cargo test gpu_lock -- --nocapture
 ```
 
@@ -700,10 +700,10 @@ a clear 400/404, never a panic."
 ## Task 3: `main.rs` wiring, config, reap task, docs, final verification
 
 **Files:**
-- Modify: `/home/julian/Projects/Rust/aivyx-broker/src/config.rs`
-- Modify: `/home/julian/Projects/Rust/aivyx-broker/src/main.rs`
-- Modify: `/home/julian/Projects/Rust/aivyx-broker/README.md`
-- Modify: `/home/julian/Projects/Rust/aivyx-broker/CLAUDE.md`
+- Modify: `~/Projects/Rust/aivyx-broker/src/config.rs`
+- Modify: `~/Projects/Rust/aivyx-broker/src/main.rs`
+- Modify: `~/Projects/Rust/aivyx-broker/README.md`
+- Modify: `~/Projects/Rust/aivyx-broker/CLAUDE.md`
 
 **Interfaces:** none new — wiring + documentation only.
 
@@ -806,7 +806,7 @@ file's existing terse-pointer style rather than duplicating detail here.
 - [ ] **Step 4: Full workspace verification**
 
 ```bash
-cd /home/julian/Projects/Rust/aivyx-broker
+cd ~/Projects/Rust/aivyx-broker
 cargo build
 cargo test 2>&1 | tail -40
 cargo clippy --all-targets -- -D warnings
@@ -829,7 +829,7 @@ git commit -m "feat: wire GpuLock into main.rs -- config, background reap task, 
 - [ ] Run the complete test suite once, not per-task:
 
 ```bash
-cd /home/julian/Projects/Rust/aivyx-broker
+cd ~/Projects/Rust/aivyx-broker
 cargo test 2>&1 | tail -30
 ```
 

@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn narrowing_needs_a_target() {
         let mut x = b(&["t"]);
-        x.hosts = vec!["192.168.8.201".into()];
+        x.hosts = vec!["192.0.2.201".into()];
         assert!(!x.allows_target(None));
     }
 

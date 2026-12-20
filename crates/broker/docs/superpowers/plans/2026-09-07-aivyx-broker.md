@@ -57,9 +57,9 @@ read it in full before starting; this plan assumes it.
   existing pins elsewhere in the Aivyx ecosystem; do not introduce a
   different version of any of these.
 - Repo scope: Tasks 1–5 live entirely in this repo (`aivyx-broker`).
-  Task 6 lives in `/home/julian/Projects/Rust/aivyx` (a **different git
+  Task 6 lives in `~/Projects/Rust/aivyx` (a **different git
   repo** — branch there, don't touch this repo's history). Task 7 lives in
-  `/home/julian/Projects/Rust/aivyx-coder` (also a different git repo,
+  `~/Projects/Rust/aivyx-coder` (also a different git repo,
   branch there). Each of the three repos gets its own branch and its own
   `finishing-a-development-branch` pass at the end — they are not one
   commit history.
@@ -1440,7 +1440,7 @@ git commit -m "docs: write full README and CLAUDE.md for aivyx-broker"
 
 ## Part B — client integration in `aivyx`
 
-**Repo:** `/home/julian/Projects/Rust/aivyx` — a separate git repo. Branch
+**Repo:** `~/Projects/Rust/aivyx` — a separate git repo. Branch
 before starting (see `superpowers:using-git-worktrees`); do not commit to
 this repo's default branch directly.
 
@@ -1567,7 +1567,7 @@ git commit -m "feat: add ProviderKind::Broker for aivyx-broker multi-process slo
 
 ## Part C — client integration in `aivyx-coder`
 
-**Repo:** `/home/julian/Projects/Rust/aivyx-coder` — a separate git repo.
+**Repo:** `~/Projects/Rust/aivyx-coder` — a separate git repo.
 Branch before starting; do not commit to this repo's default branch
 directly.
 

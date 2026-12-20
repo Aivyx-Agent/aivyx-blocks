@@ -318,7 +318,7 @@ git commit -m "test: add real llama-server e2e test (save/restore/evict round tr
 - Consumes: Task 1's `tests/real_llama_server_e2e.rs`, unmodified, plus the crate's own `Cargo.toml`/`Cargo.lock`/`src/`.
 - Produces: a PASS/FAIL report with the real test output — no interface other tasks depend on.
 
-**Context:** this machine has no `llama-server` binary; the rig (`gpu-rig`, reachable via `ssh gpu-rig`, already has `llama-server` at `/usr/bin/llama-server` and a GGUF model at `/home/julian/models/Qwen3.5-9B-Q4_K_M.gguf`) has no Rust toolchain. This task installs one there, then builds and runs Task 1's test against the rig's real GPU (confirmed present: an RTX 3090) and real model.
+**Context:** this machine has no `llama-server` binary; the rig (`gpu-rig`, reachable via `ssh gpu-rig`, already has `llama-server` at `/usr/bin/llama-server` and a GGUF model at `~/models/Qwen3.5-9B-Q4_K_M.gguf`) has no Rust toolchain. This task installs one there, then builds and runs Task 1's test against the rig's real GPU (confirmed present: an RTX 3090) and real model.
 
 **A note on SSH reliability, from this session's own real experience running commands against this exact rig:** multi-line heredocs and heavily-quoted inline one-liners over `ssh host '...'` are fragile — nested shell-escaping across the SSH layer repeatedly produced corrupted commands or silent no-ops in earlier work this session. Prefer writing any nontrivial command sequence to a local file first and `scp`-ing it over, then running it with a single short `ssh host 'bash /path/to/script.sh'` (or `python3 /path/to/script.py`) call. Every step below follows that pattern.
 
@@ -370,7 +370,7 @@ Expected: `pgrep_exit=1` (no matching process — confirms nothing is running). 
 Now run the test itself. This will take a few minutes — model loading onto the GPU is the dominant cost, and the test's own 120s health-check timeout is generous for that:
 
 ```bash
-ssh gpu-rig 'cd ~/aivyx-kvcache-e2e && AIVYX_KVCACHE_E2E_MODEL_PATH=/home/julian/models/Qwen3.5-9B-Q4_K_M.gguf ~/.cargo/bin/cargo test --test real_llama_server_e2e -- --ignored --nocapture'
+ssh gpu-rig 'cd ~/aivyx-kvcache-e2e && AIVYX_KVCACHE_E2E_MODEL_PATH=~/models/Qwen3.5-9B-Q4_K_M.gguf ~/.cargo/bin/cargo test --test real_llama_server_e2e -- --ignored --nocapture'
 ```
 
 Expected: `test real_llama_server_save_restore_evict_round_trip ... ok`, `test result: ok. 1 passed; 0 failed`. If it fails, read the actual assertion message — per this task's own file list note above, a real failure here means a real bug in `src/llama_server.rs`, not a flaw in the test; fix the source, re-run Task 1's Step 2 (`cargo test --workspace` locally) to confirm the fix doesn't break anything else, then re-run this step.

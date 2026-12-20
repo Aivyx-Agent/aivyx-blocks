@@ -110,7 +110,7 @@ mod tests {
         t.facts.insert(
             "address".into(),
             Fact {
-                value: "192.168.8.86".into(),
+                value: "192.0.2.86".into(),
                 source: Source::Agent {
                     tool: Some("shell.exec".into()),
                     session: "s".into(),
@@ -180,7 +180,7 @@ mod tests {
         );
         assert!(out.contains("Ubuntu VM on Proxmox"));
         assert!(
-            out.contains("address = 192.168.8.86  [agent via shell.exec, checked 2000-02-29]"),
+            out.contains("address = 192.0.2.86  [agent via shell.exec, checked 2000-02-29]"),
             "{out}"
         );
         assert!(out.contains("ssh_user = ubuntu  [operator, checked 2000-02-29, STALE: check before relying on it]"), "{out}");

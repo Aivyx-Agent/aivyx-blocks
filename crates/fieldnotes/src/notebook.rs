@@ -381,7 +381,7 @@ mod tests {
     #[test]
     fn propose_queues_and_approve_creates_target_and_fact() {
         let mut nb = Notebook::default();
-        let r = propose(&mut nb, req("docker-vm", "address", "192.168.8.86"), cite()).unwrap();
+        let r = propose(&mut nb, req("docker-vm", "address", "192.0.2.86"), cite()).unwrap();
         assert_eq!(r, OpResult::Queued { id: 1 });
         assert!(nb.targets.is_empty(), "pending proposals are not facts");
         let r = nb
@@ -405,7 +405,7 @@ mod tests {
         let t = &nb.targets["docker-vm"];
         assert_eq!(t.kind, TargetKind::Host);
         let f = &t.facts["address"];
-        assert_eq!(f.value, "192.168.8.86");
+        assert_eq!(f.value, "192.0.2.86");
         assert_eq!(
             f.source,
             Source::Agent {

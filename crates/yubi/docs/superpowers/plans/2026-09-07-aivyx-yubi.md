@@ -63,7 +63,7 @@ card protocol) + `card-backend-pcsc` (PC/SC transport), `ed25519-dalek`
   with `aivyx-federation` is "sign this byte slice, return 64 raw
   signature bytes, or a clear error."
 - Repo scope: Tasks 1–6 live entirely in this repo (`aivyx-yubi`). Tasks
-  7–8 live in `/home/julian/Projects/Rust/aivyx` (a **different git
+  7–8 live in `~/Projects/Rust/aivyx` (a **different git
   repo** — branch there, don't touch this repo's history). Each repo
   gets its own branch and its own `finishing-a-development-branch` pass
   at the end.
@@ -526,7 +526,7 @@ git commit -m "docs: write full README and CLAUDE.md for aivyx-yubi"
 
 ## Part B — client integration in `aivyx`
 
-**Repo:** `/home/julian/Projects/Rust/aivyx` — a separate git repo.
+**Repo:** `~/Projects/Rust/aivyx` — a separate git repo.
 Branch before starting (see `superpowers:using-git-worktrees`); do not
 commit to this repo's default branch directly.
 
@@ -540,7 +540,7 @@ commit to this repo's default branch directly.
   GitHub remote, use a relative `path = "../../../aivyx-yubi"`-style
   dependency for now if `aivyx-yubi` has no remote yet at
   implementation time — check with `git -C
-  /home/julian/Projects/Rust/aivyx-yubi remote -v` before deciding; a
+  ~/Projects/Rust/aivyx-yubi remote -v` before deciding; a
   `path` dependency across sibling directories in this workspace layout
   is consistent with how this workspace already works day-to-day even
   though each repo is independently versioned)
