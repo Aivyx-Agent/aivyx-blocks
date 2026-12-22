@@ -82,6 +82,17 @@ println!("{}", report.text());
 The product implements `StepExecutor`, running each step through its own
 normal dispatch (permission checks, audit, sandbox, secret substitution and
 scrubbing). The single approval replaces only the per-step prompt.
+Its optional `step_finished(&report)` is called once after each step's
+final attempt (passed, failed or cancelled), before the next step starts,
+with the report that ends up in `Report::steps` — for example to write an
+audit event per step as it finishes rather than after the run.
+
+`cancelled` is checked before each step, between attempts and at least
+every 250 ms during a retry wait, so a cancel never waits out a retry
+delay. A cancel while a step still has retries left ends the run as
+`CancelledAt(n)` with that step's report kept ("cancelled during step
+n"); a cancel before a step starts gives `CancelledAt(n)` with no report
+for it ("cancelled before step n").
 
 `freeze(name, description, &calls)` turns tool calls a session made into a
 draft whose steps all carry `check = "TODO"` — a value that never validates —

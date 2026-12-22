@@ -19,12 +19,21 @@ pub struct StepOutcome {
 #[async_trait::async_trait]
 pub trait StepExecutor: Send + Sync {
     async fn execute(&self, tool: &str, input: Value) -> StepOutcome;
+
+    /// Called once after each step's final attempt (passed, failed or
+    /// cancelled), before the next step starts, with the same report that
+    /// ends up in [`Report::steps`]. Not called for steps that never start.
+    /// Keep it cheap: it runs inside the step loop. Does nothing by default.
+    fn step_finished(&self, _report: &StepReport) {}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunOutcome {
     Succeeded,
+    /// Step `n` failed and its `on_fail` is `stop`.
     FailedAt(usize),
+    /// Cancelled before step `n` started (no report for it) or while step
+    /// `n` still had retries left (its report is the last in `steps`).
     CancelledAt(usize),
 }
 
@@ -145,6 +154,35 @@ fn capture(spec: &str, text: &str, scrubber: &Scrubber) -> Result<String, String
     Ok(value)
 }
 
+/// The longest the retry wait goes without looking at `cancelled()`.
+const CANCEL_POLL: Duration = Duration::from_millis(250);
+
+/// Waits `secs`, polling `cancelled()` at least every [`CANCEL_POLL`].
+/// Returns true if it stopped early because of a cancel.
+async fn cancellable_wait(secs: u64, cancelled: &(dyn Fn() -> bool + Sync)) -> bool {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
+    loop {
+        if cancelled() {
+            return true;
+        }
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return false;
+        }
+        tokio::time::sleep((deadline - now).min(CANCEL_POLL)).await;
+    }
+}
+
+/// Runs the plan's steps in order.
+///
+/// `cancelled` is polled before each step, between attempts and at least
+/// every 250 ms during a retry wait. A cancel before a step ends the run
+/// with [`RunOutcome::CancelledAt`] for that step, which then has no report;
+/// a cancel while a step still has retries left ends it the same way, but
+/// that step's report is kept (not passed, detail "cancelled while
+/// retrying (...)"). A cancel after a step's last attempt changes nothing:
+/// the step failed. A call already in progress in the executor is not
+/// interrupted here; the executor owns that.
 pub async fn run(
     plan: &Plan,
     exec: &dyn StepExecutor,
@@ -160,6 +198,7 @@ pub async fn run(
             break;
         }
         let started = Instant::now();
+        let mut stopped = false;
         let input = map_strings(&p.step.input, &mut |s| {
             substitute(s, &[Kind::Var], &mut |_, name| vars.get(name).cloned())
                 .map_err(|ph| ph.body)
@@ -200,18 +239,29 @@ pub async fn run(
                         break;
                     }
                     Err(e) => {
-                        report.detail = e;
-                        if report.attempts > p.step.retries || cancelled() {
+                        if report.attempts > p.step.retries {
+                            report.detail = e;
                             break;
                         }
-                        tokio::time::sleep(Duration::from_secs(p.step.retry_delay_secs)).await;
+                        if cancelled() || cancellable_wait(p.step.retry_delay_secs, cancelled).await
+                        {
+                            report.detail = format!("cancelled while retrying ({e})");
+                            stopped = true;
+                            break;
+                        }
+                        report.detail = e;
                     }
                 }
             },
         }
         report.millis = started.elapsed().as_millis() as u64;
         let failed = !report.passed;
+        exec.step_finished(&report);
         steps.push(report);
+        if stopped {
+            outcome = RunOutcome::CancelledAt(p.n);
+            break;
+        }
         if failed && p.step.on_fail == OnFail::Stop {
             outcome = RunOutcome::FailedAt(p.n);
             break;
@@ -237,6 +287,9 @@ impl Report {
                 self.steps.len()
             ),
             RunOutcome::FailedAt(n) => format!("Playbook {} stopped: step {n} failed.", self.name),
+            RunOutcome::CancelledAt(n) if self.steps.last().is_some_and(|s| s.n == n) => {
+                format!("Playbook {} was cancelled during step {n}.", self.name)
+            }
             RunOutcome::CancelledAt(n) => {
                 format!("Playbook {} was cancelled before step {n}.", self.name)
             }
@@ -438,6 +491,134 @@ mod tests {
         .await;
         assert_eq!(r.outcome, RunOutcome::CancelledAt(1));
         assert!(f.1.lock().unwrap().is_empty());
+    }
+
+    /// Plays its outcomes, then fails; flips `cancel` on its first call when asked to,
+    /// and records every `step_finished` report.
+    struct Recorder {
+        outcomes: Mutex<Vec<StepOutcome>>,
+        calls: Mutex<usize>,
+        cancel_after_first: bool,
+        cancel: std::sync::atomic::AtomicBool,
+        finished: Mutex<Vec<StepReport>>,
+    }
+    impl Recorder {
+        fn new(outcomes: Vec<StepOutcome>, cancel_after_first: bool) -> Self {
+            Recorder {
+                outcomes: Mutex::new(outcomes),
+                calls: Mutex::new(0),
+                cancel_after_first,
+                cancel: Default::default(),
+                finished: Mutex::default(),
+            }
+        }
+        fn cancelled(&self) -> bool {
+            self.cancel.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+    #[async_trait::async_trait]
+    impl StepExecutor for Recorder {
+        async fn execute(&self, _tool: &str, _input: Value) -> StepOutcome {
+            *self.calls.lock().unwrap() += 1;
+            if self.cancel_after_first {
+                self.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            let mut o = self.outcomes.lock().unwrap();
+            if o.is_empty() {
+                ok(1, "boom")
+            } else {
+                o.remove(0)
+            }
+        }
+        fn step_finished(&self, report: &StepReport) {
+            self.finished.lock().unwrap().push(report.clone());
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cancel_during_the_retry_wait_ends_it_promptly() {
+        let mut s = step(1, json!({}), exit0());
+        s.step.retries = 10;
+        s.step.retry_delay_secs = 600;
+        let rec = Recorder::new(vec![], false);
+        let start = tokio::time::Instant::now();
+        let cancel_at = start + Duration::from_secs(5);
+        let cancelled = || tokio::time::Instant::now() >= cancel_at;
+        let r = run(&plan(vec![s]), &rec, &Scrubber::default(), &cancelled).await;
+        assert!(
+            start.elapsed() < Duration::from_secs(6),
+            "{:?}",
+            start.elapsed()
+        );
+        assert_eq!(*rec.calls.lock().unwrap(), 1);
+        assert_eq!(r.outcome, RunOutcome::CancelledAt(1));
+        assert_eq!(r.steps.len(), 1);
+        assert_eq!(r.steps[0].attempts, 1);
+        assert!(!r.steps[0].passed);
+        assert!(
+            r.steps[0].detail.contains("cancelled"),
+            "{}",
+            r.steps[0].detail
+        );
+        assert!(
+            r.text().contains("was cancelled during step 1"),
+            "{}",
+            r.text()
+        );
+        assert!(!r.text().contains("failed."));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cancel_between_attempts_is_cancelled_not_failed() {
+        let mut s1 = step(1, json!({}), exit0());
+        s1.step.retries = 3;
+        s1.step.retry_delay_secs = 10;
+        let s2 = step(2, json!({}), exit0());
+        let rec = Recorder::new(vec![], true);
+        let r = run(&plan(vec![s1, s2]), &rec, &Scrubber::default(), &|| {
+            rec.cancelled()
+        })
+        .await;
+        assert_eq!(*rec.calls.lock().unwrap(), 1);
+        assert_eq!(r.outcome, RunOutcome::CancelledAt(1));
+        assert_eq!(r.steps[0].attempts, 1);
+        assert!(r.text().contains("cancelled during step 1"), "{}", r.text());
+        assert_eq!(*rec.finished.lock().unwrap(), r.steps);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cancel_after_the_last_attempt_is_still_a_failure() {
+        let s = step(1, json!({}), exit0());
+        let rec = Recorder::new(vec![], true);
+        let r = run(&plan(vec![s]), &rec, &Scrubber::default(), &|| {
+            rec.cancelled()
+        })
+        .await;
+        assert_eq!(r.outcome, RunOutcome::FailedAt(1));
+        assert_eq!(r.steps[0].detail, "exit 1, wanted 0");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn step_finished_sees_each_final_report_in_order() {
+        let s1 = step(1, json!({}), exit0());
+        let mut s2 = step(2, json!({}), exit0());
+        s2.step.on_fail = OnFail::Continue;
+        s2.step.retries = 1;
+        let s3 = step(3, json!({}), exit0());
+        let s4 = step(4, json!({}), exit0());
+        let rec = Recorder::new(vec![ok(0, ""), ok(1, "a"), ok(1, "b"), ok(2, "c")], false);
+        let r = run(
+            &plan(vec![s1, s2, s3, s4]),
+            &rec,
+            &Scrubber::default(),
+            &never,
+        )
+        .await;
+        assert_eq!(r.outcome, RunOutcome::FailedAt(3));
+        let seen = rec.finished.lock().unwrap();
+        assert_eq!(seen.iter().map(|s| s.n).collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert_eq!(*seen, r.steps);
+        assert_eq!(seen[1].attempts, 2);
     }
 
     #[test]

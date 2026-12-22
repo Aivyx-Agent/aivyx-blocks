@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### aivyx-playbooks
+- A cancel during a retry wait ends it within 250 ms (it waited out the whole delay, up to 600 s), and no further attempt starts.
+- A cancel while a step still has retries left ends the run as `CancelledAt(n)` with that step's report ("cancelled during step n"); it was reported as "step n failed".
+- `StepExecutor::step_finished(&StepReport)`, a default no-op: called once after each step's final attempt, before the next step, with the report that ends up in `Report::steps`.
+
 ## 1.2.3
 
 ### aivyx-stack
