@@ -32,6 +32,9 @@ enum Mode {
     /// Promise the full Content-Length, send the first N bytes, then go
     /// quiet for a few seconds with the connection open.
     Stall(usize),
+    /// Send the body one byte every 200 ms, so the whole transfer takes
+    /// longer than a stall timeout while data keeps arriving.
+    Drip,
 }
 
 fn serve(body: Vec<u8>) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
@@ -107,11 +110,19 @@ fn serve_with(body: Vec<u8>, mode: Mode) -> (String, Arc<Mutex<Vec<Option<String
                     let _ = stream.write_all(header.as_bytes());
                     let _ = stream.write_all(payload);
                 }
+                Mode::Drip => {
+                    let _ = stream.write_all(header.as_bytes());
+                    for b in payload {
+                        let _ = stream.write_all(&[*b]);
+                        let _ = stream.flush();
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                    }
+                }
                 Mode::Stall(n) => {
                     let _ = stream.write_all(header.as_bytes());
                     let _ = stream.write_all(&payload[..n.min(payload.len())]);
                     let _ = stream.flush();
-                    std::thread::sleep(std::time::Duration::from_secs(4));
+                    std::thread::sleep(std::time::Duration::from_secs(2));
                 }
                 _ => {
                     stream.write_all(header.as_bytes()).unwrap();
@@ -469,7 +480,7 @@ fn a_stalled_download_fails_naming_the_url_keeps_the_part_and_resumes() {
         std::time::Duration::from_millis(500),
     );
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(3),
+        started.elapsed() < std::time::Duration::from_millis(1500),
         "the stall was not cut short"
     );
     let err = out[0].1.as_ref().unwrap_err().to_string();
@@ -483,4 +494,24 @@ fn a_stalled_download_fails_naming_the_url_keeps_the_part_and_resumes() {
     dl(&url2, &r.path, &body, Some(body.len() as u64)).unwrap();
     assert_eq!(std::fs::read(&r.path).unwrap(), body);
     assert_eq!(seen.lock().unwrap().as_slice(), [Some("2500".to_string())]);
+}
+
+#[test]
+fn a_slow_download_that_keeps_making_progress_is_not_cut_off() {
+    // 8 bytes at 200 ms each take ~1.6 s, over three times the 500 ms stall
+    // timeout: the timeout is per read, not a total deadline.
+    let body = b"abcdefgh".to_vec();
+    let (url, _) = serve_with(body.clone(), Mode::Drip);
+    let d = tempfile::tempdir().unwrap();
+    let r = report(d.path(), &body, Some(url), FileState::Missing);
+    let mut cache = VerifyCache::default();
+    let started = std::time::Instant::now();
+    let out = download_missing_with(
+        std::slice::from_ref(&r),
+        &mut cache,
+        std::time::Duration::from_millis(500),
+    );
+    out[0].1.as_ref().unwrap();
+    assert!(started.elapsed() > std::time::Duration::from_millis(1000));
+    assert_eq!(std::fs::read(&r.path).unwrap(), body);
 }
