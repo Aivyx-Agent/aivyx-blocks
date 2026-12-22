@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.4
 
 ### aivyx-playbooks
 - A cancel during a retry wait ends it within 250 ms (it waited out the whole delay, up to 600 s), and no further attempt starts.
