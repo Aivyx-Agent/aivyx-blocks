@@ -158,7 +158,8 @@ fn capture(spec: &str, text: &str, scrubber: &Scrubber) -> Result<String, String
 const CANCEL_POLL: Duration = Duration::from_millis(250);
 
 /// Waits `secs`, polling `cancelled()` at least every [`CANCEL_POLL`].
-/// Returns true if it stopped early because of a cancel.
+/// Returns true if a cancel was seen, at any point up to and including
+/// the deadline.
 async fn cancellable_wait(secs: u64, cancelled: &(dyn Fn() -> bool + Sync)) -> bool {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
     loop {
@@ -167,7 +168,9 @@ async fn cancellable_wait(secs: u64, cancelled: &(dyn Fn() -> bool + Sync)) -> b
         }
         let now = tokio::time::Instant::now();
         if now >= deadline {
-            return false;
+            // Look once more, so a cancel that lands right at the end of
+            // the wait never lets another attempt start.
+            return cancelled();
         }
         tokio::time::sleep((deadline - now).min(CANCEL_POLL)).await;
     }
@@ -569,7 +572,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_cancel_between_attempts_is_cancelled_not_failed() {
+    async fn a_cancel_during_an_attempt_with_retries_left_is_cancelled_not_failed() {
         let mut s1 = step(1, json!({}), exit0());
         s1.step.retries = 3;
         s1.step.retry_delay_secs = 10;
@@ -584,6 +587,28 @@ mod tests {
         assert_eq!(r.steps[0].attempts, 1);
         assert!(r.text().contains("cancelled during step 1"), "{}", r.text());
         assert_eq!(*rec.finished.lock().unwrap(), r.steps);
+    }
+
+    /// A cancel inside the wait's final slice, or exactly at its end,
+    /// still stops the step: no second attempt starts.
+    #[tokio::test(start_paused = true)]
+    async fn a_cancel_in_the_last_slice_of_the_wait_starts_no_attempt() {
+        for cancel_ms in [9_900, 9_999, 10_000] {
+            let mut s = step(1, json!({}), exit0());
+            s.step.retries = 3;
+            s.step.retry_delay_secs = 10;
+            let rec = Recorder::new(vec![], false);
+            let cancel_at = tokio::time::Instant::now() + Duration::from_millis(cancel_ms);
+            let cancelled = || tokio::time::Instant::now() >= cancel_at;
+            let r = run(&plan(vec![s]), &rec, &Scrubber::default(), &cancelled).await;
+            assert_eq!(*rec.calls.lock().unwrap(), 1, "cancel at {cancel_ms} ms");
+            assert_eq!(
+                r.outcome,
+                RunOutcome::CancelledAt(1),
+                "cancel at {cancel_ms} ms"
+            );
+            assert_eq!(r.steps[0].attempts, 1);
+        }
     }
 
     #[tokio::test(start_paused = true)]
