@@ -86,6 +86,10 @@ Its optional `step_finished(&report)` is called once after each step's
 final attempt (passed, failed or cancelled), before the next step starts,
 with the report that ends up in `Report::steps` — for example to write an
 audit event per step as it finishes rather than after the run.
+Its optional `should_retry(&report)` is asked after a failed attempt that
+still has a retry left; `false` makes the step final, so it fails now with
+no wait and its `on_fail` decides, in the same run — for example a step
+the operator declined, where a retry can't change the answer.
 
 `cancelled` is checked before each step, between attempts and at least
 every 250 ms during a retry wait, so a cancel never waits out a retry

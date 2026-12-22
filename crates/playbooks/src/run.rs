@@ -25,6 +25,18 @@ pub trait StepExecutor: Send + Sync {
     /// ends up in [`Report::steps`]. Not called for steps that never start.
     /// Keep it cheap: it runs inside the step loop. Does nothing by default.
     fn step_finished(&self, _report: &StepReport) {}
+
+    /// Called after a failed attempt that still has a retry left, before
+    /// the cancel check and the retry wait, with the step's report so far
+    /// (`attempts` counts this attempt, `detail` says why it failed).
+    /// `false` makes the step final: it fails now with that detail, no
+    /// wait and no further attempt, and its `on_fail` decides, in the same
+    /// run (for example, a step the operator declined, where a retry can't
+    /// change the answer). Not called when a step passes or has no retry
+    /// left. Retries by default.
+    fn should_retry(&self, _report: &StepReport) -> bool {
+        true
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,7 +196,9 @@ async fn cancellable_wait(secs: u64, cancelled: &(dyn Fn() -> bool + Sync)) -> b
 /// a cancel while a step still has retries left ends it the same way, but
 /// that step's report is kept (not passed, detail "cancelled while
 /// retrying (...)"). A cancel after a step's last attempt changes nothing:
-/// the step failed. A call already in progress in the executor is not
+/// the step failed. A step that [`StepExecutor::should_retry`] makes
+/// final fails before the cancel check, so it is never reported as
+/// cancelled. A call already in progress in the executor is not
 /// interrupted here; the executor owns that.
 pub async fn run(
     plan: &Plan,
@@ -242,17 +256,18 @@ pub async fn run(
                         break;
                     }
                     Err(e) => {
-                        if report.attempts > p.step.retries {
-                            report.detail = e;
+                        report.detail = e;
+                        // No retry left, or the executor made the step
+                        // final: it failed with this attempt's detail.
+                        if report.attempts > p.step.retries || !exec.should_retry(&report) {
                             break;
                         }
                         if cancelled() || cancellable_wait(p.step.retry_delay_secs, cancelled).await
                         {
-                            report.detail = format!("cancelled while retrying ({e})");
+                            report.detail = format!("cancelled while retrying ({})", report.detail);
                             stopped = true;
                             break;
                         }
-                        report.detail = e;
                     }
                 }
             },
@@ -644,6 +659,112 @@ mod tests {
         assert_eq!(seen.iter().map(|s| s.n).collect::<Vec<_>>(), vec![1, 2, 3]);
         assert_eq!(*seen, r.steps);
         assert_eq!(seen[1].attempts, 2);
+    }
+
+    /// Fails every step the scripted outcomes fail; `should_retry` says no
+    /// for the step numbers in `final_steps` and records what it was asked.
+    struct NoRetry {
+        outcomes: Mutex<Vec<StepOutcome>>,
+        calls: Mutex<Vec<(String, Value)>>,
+        final_steps: Vec<usize>,
+        asked: Mutex<Vec<(usize, u32, String)>>,
+    }
+    impl NoRetry {
+        fn new(outcomes: Vec<StepOutcome>, final_steps: Vec<usize>) -> Self {
+            NoRetry {
+                outcomes: Mutex::new(outcomes),
+                calls: Mutex::default(),
+                final_steps,
+                asked: Mutex::default(),
+            }
+        }
+    }
+    #[async_trait::async_trait]
+    impl StepExecutor for NoRetry {
+        async fn execute(&self, tool: &str, input: Value) -> StepOutcome {
+            self.calls.lock().unwrap().push((tool.into(), input));
+            self.outcomes.lock().unwrap().remove(0)
+        }
+        fn should_retry(&self, report: &StepReport) -> bool {
+            self.asked
+                .lock()
+                .unwrap()
+                .push((report.n, report.attempts, report.detail.clone()));
+            !self.final_steps.contains(&report.n)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_step_the_executor_calls_final_fails_now_without_a_wait() {
+        let mut s = step(1, json!({}), exit0());
+        s.step.retries = 3;
+        s.step.retry_delay_secs = 30;
+        let x = NoRetry::new(vec![ok(1, "no")], vec![1]);
+        let started = tokio::time::Instant::now();
+        let r = run(&plan(vec![s]), &x, &Scrubber::default(), &never).await;
+        assert_eq!(r.outcome, RunOutcome::FailedAt(1));
+        assert_eq!(r.steps.len(), 1);
+        assert!(!r.steps[0].passed);
+        assert_eq!(r.steps[0].attempts, 1);
+        assert_eq!(r.steps[0].detail, "exit 1, wanted 0");
+        assert_eq!(started.elapsed(), Duration::ZERO);
+        assert_eq!(
+            *x.asked.lock().unwrap(),
+            vec![(1, 1, "exit 1, wanted 0".to_string())]
+        );
+        assert!(r.text().contains("stopped: step 1 failed"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_final_step_with_continue_lets_the_same_run_go_on() {
+        let mut s1 = step(1, json!({"c": "start"}), exit0());
+        s1.step
+            .capture
+            .insert("id".into(), "regex:id=([0-9]+)".into());
+        let mut s2 = step(2, json!({"c": "ask"}), exit0());
+        s2.step.retries = 2;
+        s2.step.on_fail = OnFail::Continue;
+        let s3 = step(3, json!({"c": "show {{var:id}}"}), exit0());
+        let x = NoRetry::new(vec![ok(0, "id=7"), ok(1, ""), ok(0, "")], vec![2]);
+        let r = run(&plan(vec![s1, s2, s3]), &x, &Scrubber::default(), &never).await;
+        assert_eq!(r.outcome, RunOutcome::Succeeded);
+        assert_eq!(
+            r.steps.iter().map(|s| (s.n, s.passed)).collect::<Vec<_>>(),
+            vec![(1, true), (2, false), (3, true)]
+        );
+        assert_eq!(r.steps[1].attempts, 1);
+        assert_eq!(x.calls.lock().unwrap()[2].1, json!({"c": "show 7"}));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn should_retry_is_asked_only_when_a_retry_is_left() {
+        let s1 = step(1, json!({}), exit0());
+        let mut s2 = step(2, json!({}), exit0());
+        s2.step.retries = 1;
+        let x = NoRetry::new(vec![ok(0, ""), ok(1, "a"), ok(1, "b")], vec![]);
+        let r = run(&plan(vec![s1, s2]), &x, &Scrubber::default(), &never).await;
+        assert_eq!(r.outcome, RunOutcome::FailedAt(2));
+        assert_eq!(r.steps[1].attempts, 2);
+        // Asked once: after step 2's first attempt. Not for the step that
+        // passed, nor after the last attempt (no retry left).
+        assert_eq!(
+            *x.asked.lock().unwrap(),
+            vec![(2, 1, "exit 1, wanted 0".to_string())]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_final_step_is_failed_even_if_a_cancel_is_pending() {
+        let mut s = step(1, json!({}), exit0());
+        s.step.retries = 2;
+        let x = NoRetry::new(vec![ok(1, "")], vec![1]);
+        let r = run(&plan(vec![s]), &x, &Scrubber::default(), &|| {
+            // Cancelled from the first look after the attempt on.
+            !x.calls.lock().unwrap().is_empty()
+        })
+        .await;
+        assert_eq!(r.outcome, RunOutcome::FailedAt(1));
+        assert_eq!(r.steps[0].detail, "exit 1, wanted 0");
     }
 
     #[test]
