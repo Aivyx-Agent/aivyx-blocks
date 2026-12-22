@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.5
+
+### aivyx-playbooks
+- `StepExecutor::should_retry(&StepReport) -> bool`, `true` by default: asked after a failed attempt that still has a retry left, before the cancel check and the retry wait. `false` makes the step final: it fails now with that attempt's detail, no wait and no further attempt, and its `on_fail` decides in the same run. A product can stop retrying a step whose failure a retry can't change (such as one the operator declined) without ending the run as cancelled.
+
 ## 1.2.4
 
 ### aivyx-playbooks
