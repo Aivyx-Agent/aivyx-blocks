@@ -158,6 +158,15 @@ pub fn download_file(
     let mut room = size.map(|total| total - if resumed { have } else { 0 });
     loop {
         let n = resp.read(&mut buf).map_err(|e| {
+            let timed_out = e.kind() == std::io::ErrorKind::TimedOut
+                || e.get_ref()
+                    .and_then(|i| i.downcast_ref::<reqwest::Error>())
+                    .is_some_and(|r| r.is_timeout());
+            let e = if timed_out {
+                "the download stalled: no data arrived before the timeout".to_string()
+            } else {
+                e.to_string()
+            };
             if size.is_some() {
                 dl(format!(
                     "{e}; the partial file is kept: run `aivyx-stack models --download` again to resume"
@@ -209,12 +218,28 @@ pub fn download_file(
     std::fs::rename(&part, dest).map_err(io(dest))
 }
 
+/// How long a download may go without receiving a byte before it fails.
+pub const STALL_TIMEOUT: Duration = Duration::from_secs(90);
+
 pub fn download_missing(
     reports: &[FileReport],
     cache: &mut VerifyCache,
 ) -> Vec<(PathBuf, Result<(), StackError>)> {
+    download_missing_with(reports, cache, STALL_TIMEOUT)
+}
+
+/// [`download_missing`] with the stall timeout set. There is no total
+/// timeout (model files are tens of GB); the blocking client applies
+/// `stall` to waiting for the response head and to each body read, so only
+/// a download that stops making progress fails, and its `.part` stays for
+/// the next run to resume.
+pub fn download_missing_with(
+    reports: &[FileReport],
+    cache: &mut VerifyCache,
+    stall: Duration,
+) -> Vec<(PathBuf, Result<(), StackError>)> {
     let client = reqwest::blocking::Client::builder()
-        .timeout(None)
+        .timeout(Some(stall))
         .connect_timeout(Duration::from_secs(30))
         .build()
         .expect("an HTTP client builds");

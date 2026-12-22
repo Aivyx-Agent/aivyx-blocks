@@ -6,7 +6,7 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use aivyx_stack::download::{check_space, download_file, download_missing};
+use aivyx_stack::download::{check_space, download_file, download_missing, download_missing_with};
 use aivyx_stack::files::{FileReport, FileState};
 use aivyx_stack::verify::VerifyCache;
 use sha2::{Digest, Sha256};
@@ -29,6 +29,9 @@ enum Mode {
     ShortBody(usize),
     /// Send the body followed by N extra bytes (Content-Length covers both).
     LongBody(usize),
+    /// Promise the full Content-Length, send the first N bytes, then go
+    /// quiet for a few seconds with the connection open.
+    Stall(usize),
 }
 
 fn serve(body: Vec<u8>) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
@@ -103,6 +106,12 @@ fn serve_with(body: Vec<u8>, mode: Mode) -> (String, Arc<Mutex<Vec<Option<String
                 Mode::LongBody(_) => {
                     let _ = stream.write_all(header.as_bytes());
                     let _ = stream.write_all(payload);
+                }
+                Mode::Stall(n) => {
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(&payload[..n.min(payload.len())]);
+                    let _ = stream.flush();
+                    std::thread::sleep(std::time::Duration::from_secs(4));
                 }
                 _ => {
                     stream.write_all(header.as_bytes()).unwrap();
@@ -444,4 +453,34 @@ fn a_server_that_sends_more_than_the_size_is_an_error_and_leaves_nothing() {
     );
     assert!(!dest.exists());
     assert!(!d.path().join("m.gguf.part").exists());
+}
+
+#[test]
+fn a_stalled_download_fails_naming_the_url_keeps_the_part_and_resumes() {
+    let body = b"abcdefghij".repeat(1000);
+    let (url, _) = serve_with(body.clone(), Mode::Stall(2500));
+    let d = tempfile::tempdir().unwrap();
+    let r = report(d.path(), &body, Some(url.clone()), FileState::Missing);
+    let mut cache = VerifyCache::default();
+    let started = std::time::Instant::now();
+    let out = download_missing_with(
+        std::slice::from_ref(&r),
+        &mut cache,
+        std::time::Duration::from_millis(500),
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(3),
+        "the stall was not cut short"
+    );
+    let err = out[0].1.as_ref().unwrap_err().to_string();
+    assert!(err.contains(&url), "{err}");
+    assert!(err.contains("stalled"), "{err}");
+    assert!(err.contains("the partial file is kept"), "{err}");
+    let part = r.path.with_file_name("m.gguf.part");
+    assert_eq!(std::fs::read(&part).unwrap(), &body[..2500]);
+
+    let (url2, seen) = serve(body.clone());
+    dl(&url2, &r.path, &body, Some(body.len() as u64)).unwrap();
+    assert_eq!(std::fs::read(&r.path).unwrap(), body);
+    assert_eq!(seen.lock().unwrap().as_slice(), [Some("2500".to_string())]);
 }

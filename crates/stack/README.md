@@ -40,7 +40,7 @@ server_reasoning_effort = "high"     # optional server-side default; unset keeps
 cdi = "nvidia.com/gpu=all"           # a CDI device; or use: uuid = "GPU-..." (a deploy.resources reservation)
 
 [ports]                              # the whole section is optional
-bind = "127.0.0.1"                   # host address the Studio is published on: an IPv4 or IPv6 address, or "all" for every address in both families (default 127.0.0.1); the model server's port, when set, is always 127.0.0.1
+bind = "127.0.0.1"                   # host address the Studio is published on: an IPv4 or IPv6 address, or "all" for every address in both families (default 127.0.0.1); the model server's port, when set, is always 127.0.0.1. With `"all"` the container publishes the port on IPv6 too, so on a host whose container network has IPv6 (TrueNAS apps, for one) the service inside must listen on `::` as well (for aivyx-pa, `[studio] host = "::"`), or IPv6 connections are reset
 server = 8095                        # publish the model server on this host port (default: not published)
 studio = 7843                        # the Studio's host port (default 7843; 0 means not published)
 

@@ -7,6 +7,13 @@
 - A cancel while a step still has retries left ends the run as `CancelledAt(n)` with that step's report ("cancelled during step n"); it was reported as "step n failed".
 - `StepExecutor::step_finished(&StepReport)`, a default no-op: called once after each step's final attempt, before the next step, with the report that ends up in `Report::steps`.
 
+### aivyx-kvcache
+- The `rusqlite` range is `>=0.40.2, <0.44`, so a build that needs rusqlite 0.43 (aivyx-pa on matrix-sdk 0.21) resolves with kvcache. The code is unchanged and its tests pass on 0.40.2, 0.41, 0.42 and 0.43.
+
+### aivyx-stack
+- A model download that receives no data for 90 s now fails (it hung forever), with an error that names the URL and says the partial file is kept; the next `models --download` resumes from it. There is still no total timeout. `download::STALL_TIMEOUT` and `download_missing_with` (the timeout as a parameter) are new.
+- The README says that with `[ports] bind = "all"` the port is published on IPv6 too, so a service on a host whose container network has IPv6 must listen on `::` (for aivyx-pa, `[studio] host = "::"`).
+
 ## 1.2.3
 
 ### aivyx-stack
