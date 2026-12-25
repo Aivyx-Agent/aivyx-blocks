@@ -3,7 +3,7 @@
 ## 1.3.0
 
 ### aivyx-line
-- New crate: the interface model shared by both products. `Line` keeps jobs (`Strip`) in order around now: planned above, waiting for the operator on the line, running and finished below, with finished work folded. No dependencies, no I/O, builds for wasm32.
+- New crate: the interface model shared by both products. `Line` keeps jobs (`Strip`) in order around now: planned above, waiting for the operator on the line, running and finished below, with finished work folded. `rest_on` names the strip that is open when nothing is chosen (the reply being written); choosing a fold lists its strips, and `unfold` puts them back. No dependencies, no I/O, builds for wasm32.
 - `palette`: the colours for dark, light and the terminal's own theme, in true colour and 256 colours, and `Depth::detect` for `NO_COLOR`, `COLORTERM` and `TERM`.
 - `tui` feature: `LineView` and `InputBox` for ratatui 0.30. Text is drawn with control, invisible and direction-changing characters written out, so a strip can't look like something it isn't.
 

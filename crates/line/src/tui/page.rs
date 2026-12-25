@@ -64,10 +64,36 @@ pub(super) fn cut(text: &str, width: usize) -> String {
     out
 }
 
+/// Columns to indent the rows a line of prose wraps onto: under the text of
+/// a list item, and a little deeper than an indented line.
+fn hang(text: &str) -> usize {
+    let lead = text.len() - text.trim_start_matches(' ').len();
+    let rest = &text[lead..];
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    lead + match rest {
+        r if r.starts_with("- ") || r.starts_with("* ") => 2,
+        r if digits > 0 && r[digits..].starts_with(". ") => digits + 2,
+        _ if lead > 0 => 2,
+        _ => 0,
+    }
+}
+
 fn page_line(line: &PageLine, width: usize, st: &Styles) -> Vec<TextLine<'static>> {
     let plain = |text: &str, words: bool, style: Style| {
-        wrap(text, width, words)
-            .into_iter()
+        let hang = if words { hang(text).min(width / 2) } else { 0 };
+        let mut rows = wrap(text, width, words);
+        if rows.len() > 1 && hang > 0 {
+            let first = rows.remove(0);
+            let rest = rows.join(" ");
+            rows = vec![first];
+            let indent = " ".repeat(hang);
+            rows.extend(
+                wrap(&rest, width - hang, true)
+                    .iter()
+                    .map(|r| format!("{indent}{r}")),
+            );
+        }
+        rows.into_iter()
             .map(|t| TextLine::from(Span::styled(t, style)))
             .collect()
     };
@@ -135,7 +161,13 @@ pub(super) fn sheet(
     };
     let mut left: Vec<TextLine> = Vec::new();
     let mut right: Vec<TextLine> = Vec::new();
-    if title_cut {
+    // A title that didn't fit is on the page, unless the page says it anyway.
+    let title = strip.title.trim_end_matches([' ', '…']);
+    let said = strip.page.iter().any(|l| match l {
+        PageLine::Text(t) | PageLine::Heading(t) | PageLine::Code(t) => t.contains(title),
+        _ => false,
+    });
+    if title_cut && !said {
         left.extend(page_line(
             &PageLine::Heading(strip.title.clone()),
             page_width,

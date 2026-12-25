@@ -281,3 +281,101 @@ fn the_input_box_grows_and_keeps_the_cursor_in_view() {
     input("hi", 1).render(area, &mut buf);
     assert_eq!(buf[(17, 0)].bg, st.cursor.bg.unwrap());
 }
+
+#[test]
+fn a_long_page_nobody_chose_leaves_room_for_the_running_step() {
+    let mut l = Line::new();
+    let page = (0..80)
+        .map(|i| PageLine::Text(format!("row {i}")))
+        .collect();
+    l.put(Strip {
+        page,
+        ..job(1, State::Running, Kind::Ask, "Fix the import")
+    });
+    l.put(job(2, State::Running, Kind::Run, "cargo test"));
+    l.rest_on(Some(1));
+    let shared = text(&l, 80, 24);
+    find(&shared, "cargo test");
+    find(&shared, "lines 1 to ");
+    l.choose(1);
+    let chosen = text(&l, 80, 24);
+    assert!(!chosen.iter().any(|r| r.contains("cargo test")));
+    find(&chosen, "row 19");
+}
+
+#[test]
+fn a_gap_between_drawn_strips_is_marked_where_it_is() {
+    let mut l = Line::new();
+    for id in 1..=40 {
+        l.put(Strip {
+            signed: true,
+            ..job(id, State::Done, Kind::Edit, &format!("file {id}"))
+        });
+    }
+    l.choose(3);
+    let screen = text(&l, 80, 16);
+    let (gap, open) = (find(&screen, " more"), find(&screen, "file 3 "));
+    assert!(find(&screen, "file 40") < gap && gap < open, "{screen:#?}");
+}
+
+#[test]
+fn a_long_plan_keeps_its_next_steps_and_the_running_work() {
+    let mut l = Line::new();
+    for id in 1..=30 {
+        l.put(job(id, State::Planned, Kind::Plan, &format!("task {id}")));
+    }
+    l.put(job(31, State::Running, Kind::Run, "cargo test"));
+    let screen = text(&l, 80, 14);
+    find(&screen, "cargo test");
+    find(&screen, "task 1 ");
+    find(&screen, "more planned");
+}
+
+#[test]
+fn an_opened_fold_lists_its_strips() {
+    let mut l = Line::new();
+    for id in 1..=3 {
+        l.put(job(id, State::Done, Kind::Read, &format!("src/{id}.rs")));
+    }
+    l.put(job(4, State::Running, Kind::Edit, "src/lib.rs"));
+    l.choose(1);
+    let screen = text(&l, 80, 24);
+    assert!(find(&screen, "3 files read") < find(&screen, "src/3.rs"));
+    find(&screen, "Enter puts these strips back");
+}
+
+#[test]
+fn list_items_and_indented_lines_wrap_under_their_text() {
+    let mut l = Line::new();
+    let page = [
+        "- a list item that is long enough to wrap onto one more row in this page here",
+        "  /help shows every command and every key, and this line is long enough to wrap",
+    ];
+    l.put(Strip {
+        page: page.map(|t| PageLine::Text(t.into())).to_vec(),
+        ..job(1, State::Done, Kind::Ask, "x")
+    });
+    l.choose(1);
+    let screen = text(&l, 70, 20);
+    let item = find(&screen, "  - a list item");
+    assert!(screen[item + 1].starts_with("    ") && !screen[item + 1].starts_with("     "));
+    let help = find(&screen, "    /help");
+    assert!(screen[help + 1].starts_with("      "), "{screen:#?}");
+}
+
+#[test]
+fn a_cut_title_is_not_repeated_when_the_page_has_it() {
+    let title = "a command that is far too long for the field it has on a narrow screen";
+    let mut l = Line::new();
+    l.put(Strip {
+        page: vec![PageLine::Code(format!("{title}; and more"))],
+        ..job(1, State::Done, Kind::Run, title)
+    });
+    l.choose(1);
+    let screen = text(&l, 90, 20);
+    assert_eq!(
+        screen.iter().filter(|r| r.contains(title)).count(),
+        1,
+        "{screen:#?}"
+    );
+}

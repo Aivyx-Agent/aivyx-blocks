@@ -8,17 +8,22 @@ const KEEP: usize = 8;
 #[derive(Debug, Clone)]
 struct Entry {
     strip: Strip,
-    /// When it left the upper side: higher is more recent.
-    crossed: u64,
+    /// When it last crossed the line or stopped running: higher is more
+    /// recent.
+    moved: u64,
 }
 
 /// All strips, and which one is open.
 #[derive(Debug, Clone, Default)]
 pub struct Line {
     entries: Vec<Entry>,
-    crossings: u64,
+    moves: u64,
     /// The operator's choice. Without one, the oldest held strip is open.
     chosen: Option<Id>,
+    /// Open when nothing is chosen and nothing waits.
+    resting: Option<Id>,
+    /// The fold the operator opened as a list.
+    listed: Option<Id>,
     unfolded: Option<Id>,
 }
 
@@ -36,10 +41,10 @@ impl Fold<'_> {
         let phase = self.strips[0].phase.as_deref();
         let same = self.strips.iter().all(|s| s.phase.as_deref() == phase);
         match phase {
-            Some(p) if same => p.to_string(),
             _ if self.strips.iter().all(|s| s.kind == Kind::Read) => {
                 format!("{} files read", self.strips.len())
             }
+            Some(p) if same => p.to_string(),
             _ => format!("{} earlier steps", self.strips.len()),
         }
     }
@@ -67,28 +72,31 @@ impl Line {
     }
 
     /// Adds a strip, or replaces the one with the same id in its place. A
-    /// strip whose state moves it across the line becomes the newest there.
+    /// strip that crosses the line, or stops running, becomes the newest
+    /// finished one.
     pub fn put(&mut self, strip: Strip) {
         let i = self.entries.iter().position(|e| e.strip.id == strip.id);
         // An answered strip closes, so the next one waiting can open.
         if self.signable().is_some_and(|s| s.id == strip.id) && strip.state != State::Held {
             self.chosen = None;
         }
-        let was_above = i.is_none_or(|i| self.entries[i].strip.state.above());
-        let crosses = was_above && !strip.state.above();
-        if crosses {
-            self.crossings += 1;
+        let was = i.map(|i| self.entries[i].strip.state);
+        let crosses = was.is_none_or(State::above) && !strip.state.above();
+        let ends = was == Some(State::Running) && strip.state != State::Running;
+        let moves = crosses || ends;
+        if moves {
+            self.moves += 1;
         }
         match i {
             Some(i) => {
-                if crosses {
-                    self.entries[i].crossed = self.crossings;
+                if moves {
+                    self.entries[i].moved = self.moves;
                 }
                 self.entries[i].strip = strip;
             }
             None => self.entries.push(Entry {
                 strip,
-                crossed: self.crossings,
+                moved: self.moves,
             }),
         }
     }
@@ -130,11 +138,36 @@ impl Line {
             .collect()
     }
 
-    /// The open strip: the operator's choice, or else the oldest held one.
+    /// The open strip: the operator's choice, or else the oldest held one,
+    /// or else the one set with [`Line::rest_on`].
     pub fn open(&self) -> Option<&Strip> {
+        if self.listed.is_some() {
+            return None;
+        }
         self.chosen
             .and_then(|id| self.get(id))
             .or_else(|| self.held().last().copied())
+            .or_else(|| self.resting.and_then(|id| self.get(id)))
+    }
+
+    /// The strip to show when nothing is chosen and nothing waits, such as
+    /// the latest answer.
+    pub fn rest_on(&mut self, id: Option<Id>) {
+        self.resting = id;
+    }
+
+    /// Whether the operator chose what is open.
+    pub fn is_chosen(&self) -> bool {
+        self.chosen.is_some() || self.listed.is_some()
+    }
+
+    /// The fold that is open as a list.
+    pub fn listed(&self) -> Option<Fold<'_>> {
+        let id = self.listed?;
+        self.below().into_iter().find_map(|r| match r {
+            Row::Fold(f) if f.id == id => Some(f),
+            _ => None,
+        })
     }
 
     /// The strip a yes or a no would answer: the open one, if it is held.
@@ -145,23 +178,34 @@ impl Line {
         self.open().filter(|s| s.state == State::Held)
     }
 
-    /// Opens a strip, or shows the strips in a fold.
+    /// Opens a strip, or a fold as a list of its strips.
     pub fn choose(&mut self, id: Id) {
         let fold = self
             .below()
             .iter()
             .any(|r| matches!(r, Row::Fold(f) if f.id == id));
         if fold {
-            self.unfolded = Some(id);
+            self.listed = Some(id);
             self.chosen = None;
         } else if self.get(id).is_some() {
+            self.listed = None;
             self.chosen = Some(id);
+        }
+    }
+
+    /// Puts the strips of the listed fold back on the line and opens the
+    /// newest of them.
+    pub fn unfold(&mut self) {
+        if let Some(newest) = self.listed().map(|f| f.strips[0].id) {
+            self.unfolded = self.listed.take();
+            self.chosen = Some(newest);
         }
     }
 
     /// Closes the chosen strip and any fold that was opened.
     pub fn close(&mut self) {
         self.chosen = None;
+        self.listed = None;
         self.unfolded = None;
     }
 
@@ -172,6 +216,7 @@ impl Line {
         let now = self
             .signable()
             .and_then(|s| held.iter().position(|id| *id == s.id));
+        self.listed = None;
         self.chosen = match now {
             Some(i) => held.get((i + 1) % held.len()).copied(),
             None => held.first().copied(),
@@ -184,7 +229,9 @@ impl Line {
         above.chain(self.below().iter().map(Row::id)).collect()
     }
 
-    /// The rows below the line, newest first, with finished work folded.
+    /// The rows below the line, with finished work folded. Running strips
+    /// come first, the oldest nearest the line, so a job stays above its own
+    /// steps. Finished ones follow, newest first.
     ///
     /// - Reads next to each other fold once something newer has started.
     /// - Beyond eight rows, every phase before the current one folds, and
@@ -197,10 +244,14 @@ impl Line {
             .iter()
             .filter(|e| !e.strip.state.above())
             .collect();
-        entries.sort_by_key(|e| std::cmp::Reverse(e.crossed));
+        entries.sort_by_key(|e| match e.strip.state {
+            State::Running => (0, e.moved),
+            _ => (1, u64::MAX - e.moved),
+        });
         let strips: Vec<&Strip> = entries.into_iter().map(|e| &e.strip).collect();
 
-        let foldable = |s: &Strip| s.state == State::Done && !s.signed && self.chosen != Some(s.id);
+        let open = self.open().map(|s| s.id);
+        let foldable = |s: &Strip| s.state == State::Done && !s.signed && open != Some(s.id);
         let reads = |a: &Strip, b: &Strip| {
             a.kind == Kind::Read && b.kind == Kind::Read && a.phase == b.phase
         };
@@ -221,9 +272,15 @@ impl Line {
 
         let by_phase = |a: &Strip, b: &Strip| a.phase == b.phase;
         if rows.len() > KEEP {
-            let current = strips[0].phase.clone();
+            let running = strips.iter().take_while(|s| s.state == State::Running);
+            let current: Vec<_> = strips
+                .iter()
+                .take(1)
+                .chain(running)
+                .map(|s| &s.phase)
+                .collect();
             rows = fold(groups(rows), foldable, |a, b| {
-                a.phase.is_some() && a.phase != current && by_phase(a, b)
+                a.phase.is_some() && !current.contains(&&a.phase) && by_phase(a, b)
             });
         }
         if rows.len() > KEEP {
@@ -310,8 +367,40 @@ mod tests {
         assert_eq!((ids(&l.planned()), ids(&l.held())), (vec![4], vec![3, 2]));
         l.update(3, |s| s.state = State::Running);
         l.update(1, |s| s.state = State::Done);
-        assert_eq!(below(&l), [3, 1], "finishing does not move a strip");
+        assert_eq!(below(&l), [3, 1]);
         assert_eq!(l.ids(), [4, 2, 3, 1]);
+    }
+
+    #[test]
+    fn a_running_job_stays_above_its_own_steps() {
+        let mut l = Line::new();
+        l.put(s(1, State::Running, Kind::Ask));
+        l.put(s(2, State::Done, Kind::Edit));
+        l.put(s(3, State::Running, Kind::Run));
+        assert_eq!(below(&l), [1, 3, 2]);
+        l.update(3, |s| s.state = State::Done);
+        assert_eq!(below(&l), [1, 3, 2]);
+        l.update(1, |s| s.state = State::Done);
+        assert_eq!(below(&l), [1, 3, 2], "it ended last");
+        l.put(s(4, State::Running, Kind::Ask));
+        assert_eq!(below(&l), [4, 1, 3, 2]);
+    }
+
+    #[test]
+    fn a_resting_strip_gives_way_to_what_waits_and_to_a_choice() {
+        let mut l = Line::new();
+        l.put(s(1, State::Done, Kind::Edit));
+        l.put(s(2, State::Done, Kind::Ask));
+        l.rest_on(Some(2));
+        assert_eq!(l.open().unwrap().id, 2);
+        assert!(!l.is_chosen() && l.signable().is_none());
+        l.put(s(3, State::Held, Kind::Run));
+        assert_eq!(l.signable().unwrap().id, 3);
+        l.choose(1);
+        assert_eq!(l.open().unwrap().id, 1);
+        l.close();
+        l.update(3, |s| s.state = State::Done);
+        assert_eq!(l.open().unwrap().id, 2);
     }
 
     #[test]
@@ -360,9 +449,14 @@ mod tests {
             ("3 files read", vec![3, 2, 1])
         );
         l.choose(1);
+        assert_eq!(ids(&l.listed().unwrap().strips), [3, 2, 1]);
+        assert!(l.open().is_none() && l.is_chosen());
+        l.unfold();
         assert_eq!(below(&l), [4, 3, 2, 1]);
+        assert_eq!(l.open().unwrap().id, 3);
         l.close();
         assert_eq!(below(&l), [4, 1]);
+        assert!(!l.is_chosen());
     }
 
     #[test]

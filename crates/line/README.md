@@ -48,9 +48,14 @@ Answering one strip opens the next. When the id from `signable` changes,
 ignore keys for a moment, so a double press can't answer a strip nobody has
 read.
 
+`rest_on` names the strip that is open when nothing waits and nothing was
+chosen, such as the reply being written. Choosing a folded row lists its
+strips; `unfold` puts them back on the line.
+
 ## The widgets
 
 The `tui` feature adds `LineView` and `InputBox` for ratatui 0.30, and
 `Styles` for a theme and a terminal's colour depth. They draw; the product
-reads the keys. From 60 columns by 12 rows they show strips. In a smaller
+reads the keys. After drawing, `Scroll` says how many page rows there are and
+how many fitted: don't take a yes for a page none of which was shown. From 60 columns by 12 rows they show strips. In a smaller
 window they show only what is waiting, or ask for more room.

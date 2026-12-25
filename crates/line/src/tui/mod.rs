@@ -9,14 +9,15 @@ mod style;
 
 pub use style::Styles;
 
-use crate::line::{Line, Row};
-use crate::strip::{State, Strip, visible};
+use crate::line::{Fold, Line, Row};
+use crate::strip::{Kind, PageLine, State, Strip, visible};
 use page::{cut, sheet, wrap};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line as TextLine, Span};
 use ratatui::widgets::{StatefulWidget, Widget};
+use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
 
 /// Below this the strips no longer fit, and only what waits is drawn.
@@ -25,6 +26,9 @@ pub const MIN_HEIGHT: u16 = 12;
 
 /// Page rows an open strip keeps even when space is short.
 const MIN_SHEET: usize = 3;
+
+/// Plans that stay while there are finished strips to drop.
+const KEEP_PLANNED: usize = 3;
 
 /// All strips around the now line.
 pub struct LineView<'a> {
@@ -57,9 +61,11 @@ struct Open {
     room: usize,
 }
 
+// One screen holds a few dozen of these at most.
+#[allow(clippy::large_enum_variant)]
 enum Item<'a> {
     Strip(&'a Strip),
-    Open(&'a Strip, Open),
+    Open(Cow<'a, Strip>, Open),
     Fold(crate::line::Fold<'a>),
     Now,
     /// Stands for strips that did not fit.
@@ -73,6 +79,38 @@ impl Item<'_> {
             Item::Open(_, o) => 1 + 2 + o.room + o.foot.len(),
             _ => 1,
         }
+    }
+}
+
+/// Takes up to `over` rows from the open page, leaving it at least `least`.
+fn shrink<'a>(top: &mut [Item<'a>], below: &mut [Item<'a>], over: usize, least: usize) {
+    for i in top.iter_mut().chain(below) {
+        if let Item::Open(_, o) = i {
+            o.room = o.room.saturating_sub(over).max(least.min(o.room));
+        }
+    }
+}
+
+/// A fold as one open strip that lists what is in it.
+fn list(fold: &Fold) -> Strip {
+    let line = |s: &&Strip| {
+        let kind = s.kind.word();
+        PageLine::Text(format!("{:>4}  {kind:<9} {}", s.when, s.title))
+    };
+    let hint = PageLine::Text("Enter puts these strips back on the line.".into());
+    Strip {
+        when: fold.strips[fold.strips.len() - 1].when.clone(),
+        amount: format!("{} steps", fold.strips.len()),
+        status: "folded".into(),
+        page: std::iter::once(hint)
+            .chain(fold.strips.iter().map(line))
+            .collect(),
+        ..Strip::new(
+            fold.id,
+            State::Done,
+            Kind::Member(String::new()),
+            fold.title(),
+        )
     }
 }
 
@@ -156,9 +194,10 @@ impl LineView<'_> {
     /// What to draw, top to bottom, and whether blank rows fit between.
     fn arrange(&self, area: Rect) -> (Vec<Item<'_>>, bool, bool) {
         let open = self.line.open().map(|s| s.id);
+        let listed = self.line.listed().map(|f| f.id);
         let item = |s| {
             if Some(s) == self.line.open() {
-                Item::Open(s, self.open(s, area.width))
+                Item::Open(Cow::Borrowed(s), self.open(s, area.width))
             } else {
                 Item::Strip(s)
             }
@@ -178,6 +217,11 @@ impl LineView<'_> {
             .into_iter()
             .map(|r| match r {
                 Row::Strip(s) => item(s),
+                Row::Fold(f) if Some(f.id) == listed => {
+                    let strip = list(&f);
+                    let open = self.open(&strip, area.width);
+                    Item::Open(Cow::Owned(strip), open)
+                }
                 Row::Fold(f) => Item::Fold(f),
             })
             .collect();
@@ -192,9 +236,23 @@ impl LineView<'_> {
         let with_hints = hints > 0 && need + hints <= room;
 
         if need > room {
-            // Older finished strips go first, then the most distant plans.
+            // A page nobody chose gives way first, down to half the rows.
+            let given = !self.line.is_chosen() && self.line.signable().is_none();
+            if given {
+                shrink(&mut top, &mut below, need - room, room / 2);
+            }
+            // Then the most distant plans, older finished strips, and the
+            // other plans.
+            let mut later = 0;
+            while rows(&top, &below) + usize::from(later > 0) > room
+                && held_from.saturating_sub(later) > KEEP_PLANNED
+            {
+                top.remove(0);
+                later += 1;
+            }
             let mut gone = 0;
-            while rows(&top, &below) + usize::from(gone > 0) > room {
+            let mut between = None;
+            while rows(&top, &below) + usize::from(gone > 0) + usize::from(later > 0) > room {
                 let Some(i) = below.iter().rposition(|i| !matches!(i, Item::Open(..))) else {
                     break;
                 };
@@ -203,15 +261,23 @@ impl LineView<'_> {
                 } else {
                     1
                 };
+                if i + 1 < below.len() {
+                    between = Some(i);
+                }
                 below.remove(i);
             }
             if gone > 0 && rows(&top, &below) < room {
-                below.push(Item::More(format!("{gone} earlier")));
+                // In place of the last one that went, so a gap shows.
+                let at = between.unwrap_or(below.len());
+                let what = if between.is_some() { "more" } else { "earlier" };
+                below.insert(at, Item::More(format!("{gone} {what}")));
             }
-            let mut later = 0;
             while rows(&top, &below) > room && later < held_from {
                 top.remove(0);
                 later += 1;
+            }
+            if later > 0 && rows(&top, &below) < room {
+                top.insert(0, Item::More(format!("{later} more planned")));
             }
             // Then closed held strips. The line still counts them.
             while rows(&top, &below) > room && top.len() > 1 {
@@ -219,11 +285,7 @@ impl LineView<'_> {
             }
             // Last, the page scrolls.
             let over = rows(&top, &below).saturating_sub(room);
-            for i in top.iter_mut().chain(&mut below) {
-                if let Item::Open(_, o) = i {
-                    o.room = o.room.saturating_sub(over).max(MIN_SHEET.min(o.room));
-                }
-            }
+            shrink(&mut top, &mut below, over, MIN_SHEET);
         }
         top.push(Item::Now);
         top.append(&mut below);
@@ -431,7 +493,12 @@ impl StatefulWidget for LineView<'_> {
                     };
                     strip_row(buf, left, area.width, fields, [st.folded; 3]);
                 }
-                Item::Strip(s) | Item::Open(s, _) => {
+                Item::Strip(_) | Item::Open(..) => {
+                    let s: &Strip = match item {
+                        Item::Open(s, _) => s,
+                        Item::Strip(s) => s,
+                        _ => unreachable!("matched above"),
+                    };
                     let held = s.state == State::Held;
                     let open = matches!(item, Item::Open(..));
                     let place = if held {
@@ -494,9 +561,14 @@ impl LineView<'_> {
             .signable()
             .or_else(|| self.line.held().last().copied())
         else {
-            let size =
-                format!("Make the window at least {MIN_WIDTH} by {MIN_HEIGHT} to see your strips.");
-            for (i, l) in wrap(&size, area.width as usize, true).iter().enumerate() {
+            for (i, l) in wrap(
+                "Make the window larger to see your strips.",
+                area.width as usize,
+                true,
+            )
+            .iter()
+            .enumerate()
+            {
                 if (i as u16) < area.height {
                     buf.set_string(area.x, area.y + i as u16, l, st.text);
                 }
