@@ -1,0 +1,29 @@
+[package]
+name = "aivyx-line"
+repository.workspace = true
+rust-version.workspace = true
+description = "The interface model shared by the Aivyx products: jobs as strips around a now line, the palette, and terminal widgets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The ratatui widgets. Without it the crate has no dependencies and builds
+# for wasm32.
+tui = ["dep:ratatui", "dep:unicode-width"]
+
+[dependencies]
+ratatui = { version = "0.30", default-features = false, optional = true }
+unicode-width = { version = "0.2", optional = true }
+
+[dev-dependencies]
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+
+[[example]]
+name = "line-demo"
+required-features = ["tui"]
+
+[[example]]
+name = "line-html"
+required-features = ["tui"]
