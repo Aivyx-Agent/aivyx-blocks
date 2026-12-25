@@ -16,6 +16,7 @@ Source-available under the Business Source License 1.1 (see `LICENSE`).
 | [`crates/fieldnotes`](crates/fieldnotes) | `aivyx-fieldnotes` | Operator-approved facts about named targets, proposed by the model with a cited tool output |
 | [`crates/injection-guard`](crates/injection-guard) | `aivyx-injection-guard` | A heuristic prompt-injection tripwire for untrusted input |
 | [`crates/kvcache`](crates/kvcache) | `aivyx-kvcache` | Local KV-cache persistence and sharing for local LLM serving |
+| [`crates/line`](crates/line) | `aivyx-line` | The interface model: jobs as strips around a now line, the palette, terminal widgets |
 | [`crates/models`](crates/models) | `aivyx-models` | The model registry: local-model facts and reasoning-effort mapping |
 | [`crates/pack`](crates/pack) | `aivyx-pack` | The signed `.aivyxpack` bundle format, and the `aivyx-pack` publisher CLI |
 | [`crates/playbooks`](crates/playbooks) | `aivyx-playbooks` | Frozen, checked tool-call sequences that run without the model |

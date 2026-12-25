@@ -34,6 +34,7 @@ rules still apply.
 | `aivyx-fieldnotes` | `crates/fieldnotes/CLAUDE.md` |
 | `aivyx-injection-guard` | `crates/injection-guard/CLAUDE.md` |
 | `aivyx-kvcache` | `crates/kvcache/CLAUDE.md` |
+| `aivyx-line` | `crates/line/CLAUDE.md` |
 | `aivyx-models` | `crates/models/CLAUDE.md` |
 | `aivyx-pack` | `crates/pack/CLAUDE.md` |
 | `aivyx-playbooks` | `crates/playbooks/CLAUDE.md` |
