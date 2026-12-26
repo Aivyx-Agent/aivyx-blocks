@@ -50,7 +50,7 @@ fn diff(shared: &[Pair], idx: &[usize]) -> Option<f64> {
         bn += b.0;
         bd += b.1;
     }
-    (ad > 0 && bd > 0).then(|| bn as f64 / bd as f64 - an as f64 / ad as f64)
+    (ad > 0 && bd > 0).then_some(bn as f64 / bd as f64 - an as f64 / ad as f64)
 }
 
 /// (point, lo, hi) of rate(b) − rate(a) over the scenarios both have.

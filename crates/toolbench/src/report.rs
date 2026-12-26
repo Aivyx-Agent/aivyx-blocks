@@ -78,7 +78,7 @@ pub struct Stats {
 type RunOutcome = (bool, bool, Option<bool>);
 
 fn rate(num: usize, den: usize) -> Option<f64> {
-    (den > 0).then(|| num as f64 / den as f64)
+    (den > 0).then_some(num as f64 / den as f64)
 }
 
 fn add(map: &mut BTreeMap<String, (usize, usize)>, scenario: &str, ok: bool) {
@@ -154,7 +154,7 @@ impl Stats {
         self.percentile(0.95)
     }
     pub fn tokens_per_sec(&self) -> Option<f64> {
-        (self.token_ms > 0).then(|| self.tokens as f64 / (self.token_ms as f64 / 1000.0))
+        (self.token_ms > 0).then_some(self.tokens as f64 / (self.token_ms as f64 / 1000.0))
     }
 }
 
